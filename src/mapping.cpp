@@ -84,19 +84,6 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"scaling_lr\": " << std::setprecision(6) << prm.scaling_lr << ",\n";
     ofs << "    \"optimize_depth\": " << (prm.optimize_depth ? "true" : "false") << ",\n";
     ofs << "    \"enable_optimization\": " << (prm.enable_optimization ? "true" : "false") << ",\n";
-    ofs << "    \"enable_weighted_sampling\": " << (prm.enable_weighted_sampling ? "true" : "false") << ",\n";
-    ofs << "    \"weighted_sampling_ratio\": " << std::setprecision(6) << prm.weighted_sampling_ratio << ",\n";
-    ofs << "    \"enable_random_sampling\": " << (prm.enable_random_sampling ? "true" : "false") << ",\n";
-    ofs << "    \"random_sampling_ratio\": " << std::setprecision(6) << prm.random_sampling_ratio << ",\n";
-    ofs << "    \"enable_detail_weight_scaling\": " << (prm.enable_detail_weight_scaling ? "true" : "false") << ",\n";
-    ofs << "    \"detail_weight_scale_min\": " << std::setprecision(6) << prm.detail_weight_scale_min << ",\n";
-    ofs << "    \"detail_weight_scale_max\": " << std::setprecision(6) << prm.detail_weight_scale_max << ",\n";
-    ofs << "    \"detail_weight_scale_gamma\": " << std::setprecision(6) << prm.detail_weight_scale_gamma << ",\n";
-    ofs << "    \"enable_hole_filling\": " << (prm.enable_hole_filling ? "true" : "false") << ",\n";
-    ofs << "    \"hole_alpha_threshold\": " << std::setprecision(6) << prm.hole_alpha_threshold << ",\n";
-    ofs << "    \"hole_depth_variance_threshold\": " << std::setprecision(6) << prm.hole_depth_variance_threshold << ",\n";
-    ofs << "    \"hole_color_variance_threshold\": " << std::setprecision(6) << prm.hole_color_variance_threshold << ",\n";
-    ofs << "    \"hole_scale_multiplier\": " << std::setprecision(6) << prm.hole_scale_multiplier << ",\n";
     ofs << "    \"lambda_depth\": " << std::setprecision(6) << prm.lambda_depth << "\n";
     ofs << "  },\n";
     ofs << "  \"timings_seconds\": {\n";
@@ -263,39 +250,10 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     fs::create_directories(result_root);
 
     const std::string timestamp = makeTimestampString();
-    const bool use_weighted_sampling = prm.enable_weighted_sampling;
-    const bool use_random_sampling = (!use_weighted_sampling) && prm.enable_random_sampling;
-    const bool both_sampling_modes_enabled = prm.enable_weighted_sampling && prm.enable_random_sampling;
     std::string run_folder_name = timestamp;
     if (!prm.enable_optimization)
     {
         run_folder_name += "_opt-off";
-    }
-    run_folder_name += prm.enable_detail_weight_scaling ? "_dws-on" : "_dws-off";
-    run_folder_name += prm.enable_hole_filling ? "_hf-on" : "_hf-off";
-    if (use_weighted_sampling)
-    {
-        std::ostringstream ws_ratio_stream;
-        ws_ratio_stream << std::fixed << std::setprecision(2) << prm.weighted_sampling_ratio;
-        std::string ws_ratio_tag = ws_ratio_stream.str();
-        for (char& c : ws_ratio_tag)
-        {
-            if (c == '.') c = 'p';
-            if (c == '-') c = 'm';
-        }
-        run_folder_name += "_ws_r" + ws_ratio_tag;
-    }
-    else if (use_random_sampling)
-    {
-        std::ostringstream rs_ratio_stream;
-        rs_ratio_stream << std::fixed << std::setprecision(2) << prm.random_sampling_ratio;
-        std::string rs_ratio_tag = rs_ratio_stream.str();
-        for (char& c : rs_ratio_tag)
-        {
-            if (c == '.') c = 'p';
-            if (c == '-') c = 'm';
-        }
-        run_folder_name += "_rs_r" + rs_ratio_tag;
     }
     const std::string run_folder = joinPath(result_root, run_folder_name);
     fs::create_directories(run_folder);
@@ -303,24 +261,6 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     std::cout << "\n        [Result Root] " << result_root << std::endl;
     std::cout << "        [Run Folder] " << run_folder << std::endl;
     std::cout << "        [Optimization] " << (prm.enable_optimization ? "enabled" : "disabled") << std::endl;
-    std::cout << "        [Weighted Sampling] " << (use_weighted_sampling ? "enabled" : "disabled");
-    if (use_weighted_sampling)
-    {
-        std::cout << " (ratio=" << std::fixed << std::setprecision(2)
-                  << prm.weighted_sampling_ratio << ")";
-    }
-    std::cout << std::endl;
-    std::cout << "        [Random Sampling] " << (use_random_sampling ? "enabled" : "disabled");
-    if (use_random_sampling)
-    {
-        std::cout << " (ratio=" << std::fixed << std::setprecision(2)
-                  << prm.random_sampling_ratio << ")";
-    }
-    std::cout << std::endl;
-    if (both_sampling_modes_enabled)
-    {
-        std::cout << "\033[1;33m        [Warning] Both weighted and random sampling are enabled; weighted sampling takes precedence, random sampling is ignored.\033[0m" << std::endl;
-    }
 
     std::shared_ptr<GaussianModel> gaussians = std::make_shared<GaussianModel>(prm);
     std::shared_ptr<Dataset> dataset = std::make_shared<Dataset>(prm);

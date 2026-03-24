@@ -72,20 +72,7 @@ public:
       : fx_(prm.fx), fy_(prm.fy), cx_(prm.cx), cy_(prm.cy),
         select_every_k_frame_(prm.select_every_k_frame),
         depth_completion_(prm.depth_completion),
-        patch_size_(prm.patch_size), max_depth_(prm.max_depth),
-                enable_weighted_sampling_(prm.enable_weighted_sampling),
-                weighted_sampling_ratio_(prm.weighted_sampling_ratio),
-                    enable_random_sampling_(prm.enable_random_sampling),
-                    random_sampling_ratio_(prm.random_sampling_ratio),
-                enable_detail_weight_scaling_(prm.enable_detail_weight_scaling),
-                detail_weight_scale_min_(prm.detail_weight_scale_min),
-                detail_weight_scale_max_(prm.detail_weight_scale_max),
-                detail_weight_scale_gamma_(prm.detail_weight_scale_gamma),
-                enable_hole_filling_(prm.enable_hole_filling),
-                hole_alpha_threshold_(prm.hole_alpha_threshold),
-                hole_depth_variance_threshold_(prm.hole_depth_variance_threshold),
-                hole_color_variance_threshold_(prm.hole_color_variance_threshold),
-                hole_scale_multiplier_(prm.hole_scale_multiplier),
+                patch_size_(prm.patch_size), max_depth_(prm.max_depth),
         all_frame_num_(0), is_keyframe_current_(false),
         depth_completer_(prm.engine_path, prm.width, prm.height) {}
         
@@ -101,19 +88,6 @@ public:
     bool depth_completion_;
     int patch_size_;
     double max_depth_;
-    bool enable_weighted_sampling_;
-    double weighted_sampling_ratio_;
-    bool enable_random_sampling_;
-    double random_sampling_ratio_;
-    bool enable_detail_weight_scaling_;
-    double detail_weight_scale_min_;
-    double detail_weight_scale_max_;
-    double detail_weight_scale_gamma_;
-    bool enable_hole_filling_;
-    double hole_alpha_threshold_;
-    double hole_depth_variance_threshold_;
-    double hole_color_variance_threshold_;
-    double hole_scale_multiplier_;
 
     int all_frame_num_;
     bool is_keyframe_current_;
