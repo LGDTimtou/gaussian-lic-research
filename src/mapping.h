@@ -56,6 +56,9 @@ class Params
 public:
     Params(const YAML::Node &node)
     {
+        std::string pkg_path = ros::package::getPath("gaussian_lic");
+        result_root = pkg_path + "/result";
+
         height = node["height"].as<int>();
         width = node["width"].as<int>();
         fx = node["fx"].as<double>();
@@ -63,11 +66,12 @@ public:
         cx = node["cx"].as<double>();
         cy = node["cy"].as<double>();
 
+        if (node["result_root"]) result_root = node["result_root"].as<std::string>();
+
         select_every_k_frame = node["select_every_k_frame"].as<int>();
         depth_completion = node["depth_completion"].as<bool>();
         patch_size = node["patch_size"].as<int>();
         max_depth = node["max_depth"].as<double>();
-        std::string pkg_path = ros::package::getPath("gaussian_lic");
         if (height == 512 && width == 640) engine_path = pkg_path + "/ckpt/spnet_512_640.engine";
         if (height == 480 && width == 640) engine_path = pkg_path + "/ckpt/spnet_480_640.engine";
 
@@ -88,6 +92,28 @@ public:
         optimize_depth = node["optimize_depth"].as<bool>();
         lambda_depth = node["lambda_depth"].as<double>();
         iteration_decay = node["iteration_decay"].as<bool>();
+        enable_optimization = node["enable_optimization"] ? node["enable_optimization"].as<bool>() : true;
+        enable_weighted_sampling = node["enable_weighted_sampling"] ? node["enable_weighted_sampling"].as<bool>() : false;
+        weighted_sampling_ratio = node["weighted_sampling_ratio"] ? node["weighted_sampling_ratio"].as<double>() : 0.3;
+        if (node["enable_random_sampling"])
+            enable_random_sampling = node["enable_random_sampling"].as<bool>();
+        else
+            enable_random_sampling = node["enable_random_depth_sampling"] ? node["enable_random_depth_sampling"].as<bool>() : false;
+        if (node["random_sampling_ratio"])
+            random_sampling_ratio = node["random_sampling_ratio"].as<double>();
+        else
+            random_sampling_ratio = node["random_depth_sampling_ratio"] ? node["random_depth_sampling_ratio"].as<double>() : 0.3;
+
+        enable_detail_weight_scaling = node["enable_detail_weight_scaling"] ? node["enable_detail_weight_scaling"].as<bool>() : true;
+        detail_weight_scale_min = node["detail_weight_scale_min"] ? node["detail_weight_scale_min"].as<double>() : 0.5;
+        detail_weight_scale_max = node["detail_weight_scale_max"] ? node["detail_weight_scale_max"].as<double>() : 2.0;
+        detail_weight_scale_gamma = node["detail_weight_scale_gamma"] ? node["detail_weight_scale_gamma"].as<double>() : 1.5;
+
+        enable_hole_filling = node["enable_hole_filling"] ? node["enable_hole_filling"].as<bool>() : true;
+        hole_alpha_threshold = node["hole_alpha_threshold"] ? node["hole_alpha_threshold"].as<double>() : 0.3;
+        hole_depth_variance_threshold = node["hole_depth_variance_threshold"] ? node["hole_depth_variance_threshold"].as<double>() : 0.05;
+        hole_color_variance_threshold = node["hole_color_variance_threshold"] ? node["hole_color_variance_threshold"].as<double>() : 0.1;
+        hole_scale_multiplier = node["hole_scale_multiplier"] ? node["hole_scale_multiplier"].as<double>() : 2.0;
 
         apply_exposure = node["apply_exposure"].as<bool>();
         exposure_lr = node["exposure_lr"].as<double>();
@@ -102,6 +128,8 @@ public:
     double fy;
     double cx;
     double cy;
+
+    std::string result_root;
 
     int select_every_k_frame;
     bool depth_completion;
@@ -127,6 +155,20 @@ public:
     bool optimize_depth;
     double lambda_depth;
     bool iteration_decay;
+    bool enable_optimization;
+    bool enable_weighted_sampling;
+    double weighted_sampling_ratio;
+    bool enable_random_sampling;
+    double random_sampling_ratio;
+    bool enable_detail_weight_scaling;
+    double detail_weight_scale_min;
+    double detail_weight_scale_max;
+    double detail_weight_scale_gamma;
+    bool enable_hole_filling;
+    double hole_alpha_threshold;
+    double hole_depth_variance_threshold;
+    double hole_color_variance_threshold;
+    double hole_scale_multiplier;
 
     bool apply_exposure;
     double exposure_lr;

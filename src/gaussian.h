@@ -49,6 +49,22 @@ const double C0 = 0.28209479177387814;
 inline double RGB2SH(double color) {return (color - 0.5) / C0;}
 inline torch::Tensor RGB2SH(torch::Tensor& rgb) {return (rgb - 0.5f) / C0;}
 
+enum PointSourceType : uint8_t
+{
+    POINT_SOURCE_LIDAR = 0,
+    POINT_SOURCE_DEPTH_COMPLETION = 1,
+};
+
+struct EvalMetrics
+{
+    double train_psnr = 0.0;
+    double train_ssim = 0.0;
+    double train_lpips = 0.0;
+    double novel_psnr = 0.0;
+    double novel_ssim = 0.0;
+    double novel_lpips = 0.0;
+};
+
 class Dataset
 {
 public:
@@ -57,6 +73,19 @@ public:
         select_every_k_frame_(prm.select_every_k_frame),
         depth_completion_(prm.depth_completion),
         patch_size_(prm.patch_size), max_depth_(prm.max_depth),
+                enable_weighted_sampling_(prm.enable_weighted_sampling),
+                weighted_sampling_ratio_(prm.weighted_sampling_ratio),
+                    enable_random_sampling_(prm.enable_random_sampling),
+                    random_sampling_ratio_(prm.random_sampling_ratio),
+                enable_detail_weight_scaling_(prm.enable_detail_weight_scaling),
+                detail_weight_scale_min_(prm.detail_weight_scale_min),
+                detail_weight_scale_max_(prm.detail_weight_scale_max),
+                detail_weight_scale_gamma_(prm.detail_weight_scale_gamma),
+                enable_hole_filling_(prm.enable_hole_filling),
+                hole_alpha_threshold_(prm.hole_alpha_threshold),
+                hole_depth_variance_threshold_(prm.hole_depth_variance_threshold),
+                hole_color_variance_threshold_(prm.hole_color_variance_threshold),
+                hole_scale_multiplier_(prm.hole_scale_multiplier),
         all_frame_num_(0), is_keyframe_current_(false),
         depth_completer_(prm.engine_path, prm.width, prm.height) {}
         
@@ -72,7 +101,19 @@ public:
     bool depth_completion_;
     int patch_size_;
     double max_depth_;
-
+    bool enable_weighted_sampling_;
+    double weighted_sampling_ratio_;
+    bool enable_random_sampling_;
+    double random_sampling_ratio_;
+    bool enable_detail_weight_scaling_;
+    double detail_weight_scale_min_;
+    double detail_weight_scale_max_;
+    double detail_weight_scale_gamma_;
+    bool enable_hole_filling_;
+    double hole_alpha_threshold_;
+    double hole_depth_variance_threshold_;
+    double hole_color_variance_threshold_;
+    double hole_scale_multiplier_;
 
     int all_frame_num_;
     bool is_keyframe_current_;
@@ -83,6 +124,8 @@ public:
     Eigen::aligned_vector<Eigen::Vector3d> pointcloud_;
     Eigen::aligned_vector<Eigen::Vector3d> pointcolor_;
     std::vector<float> pointdepth_;
+    std::vector<uint8_t> pointsource_;
+    std::vector<float> pointweight_;
     
     std::vector<std::shared_ptr<Camera>> train_cameras_;
     std::vector<std::shared_ptr<Camera>> test_cameras_;
@@ -126,7 +169,7 @@ public:
     torch::Tensor getExposure();
 
     void initialize(const std::shared_ptr<Dataset>& dataset);
-    void saveMap(const std::string& result_path);
+    void saveMap(const std::string& result_path, const std::string& map_name_suffix = "");
 
     void trainingSetup();
 
@@ -187,6 +230,9 @@ public:
 
     bool is_init_;
 
+    uint64_t inserted_from_lidar_;
+    uint64_t inserted_from_depth_completion_;
+
     torch::Tensor bg_;
 
     std::chrono::steady_clock::time_point t_start_;
@@ -200,7 +246,7 @@ public:
 
 void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianModel>& pc);
 double optimize(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianModel>& pc);
-void evaluateVisualQuality(const std::shared_ptr<Dataset>& dataset, 
-                           std::shared_ptr<GaussianModel>& pc,
-                           const std::string& result_path,
-                           const std::string& lpips_path);
+EvalMetrics evaluateVisualQuality(const std::shared_ptr<Dataset>& dataset,
+                                  std::shared_ptr<GaussianModel>& pc,
+                                  const std::string& result_path,
+                                  const std::string& lpips_path);

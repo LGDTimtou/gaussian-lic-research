@@ -43,6 +43,69 @@ struct PixelPosition
     int u, v;
 };
 
+namespace {
+constexpr float kFlatDetailThreshold = 0.08f;
+constexpr float kFlatScaleMultiplier = 6.0f;
+}
+
+std::vector<int> weightedSampleIndices(const std::vector<int>& candidate_indices,
+                                       const std::vector<float>& point_weights,
+                                       int sample_count)
+{
+    if (sample_count <= 0 || candidate_indices.empty()) return {};
+    if (sample_count >= static_cast<int>(candidate_indices.size())) return candidate_indices;
+
+    std::random_device rd;
+    std::mt19937 gen(rd());
+    std::uniform_real_distribution<double> uniform01(1e-12, 1.0);
+
+    using KeyedIndex = std::pair<double, int>;  // (key, point_index)
+    auto cmp = [](const KeyedIndex& a, const KeyedIndex& b) { return a.first > b.first; };
+    std::priority_queue<KeyedIndex, std::vector<KeyedIndex>, decltype(cmp)> min_heap(cmp);
+
+    for (int idx : candidate_indices)
+    {
+        double w = std::max(static_cast<double>(point_weights[idx]), 1e-8);
+        double u = uniform01(gen);
+        double key = std::pow(u, 1.0 / w);
+
+        if (static_cast<int>(min_heap.size()) < sample_count)
+        {
+            min_heap.emplace(key, idx);
+        }
+        else if (key > min_heap.top().first)
+        {
+            min_heap.pop();
+            min_heap.emplace(key, idx);
+        }
+    }
+
+    std::vector<int> sampled;
+    sampled.reserve(sample_count);
+    while (!min_heap.empty())
+    {
+        sampled.push_back(min_heap.top().second);
+        min_heap.pop();
+    }
+    std::sort(sampled.begin(), sampled.end());
+    return sampled;
+}
+
+std::vector<int> randomSampleIndices(const std::vector<int>& candidate_indices,
+                                     int sample_count)
+{
+    if (sample_count <= 0 || candidate_indices.empty()) return {};
+    if (sample_count >= static_cast<int>(candidate_indices.size())) return candidate_indices;
+
+    std::vector<int> sampled = candidate_indices;
+    std::random_device rd;
+    std::mt19937 gen(rd());
+    std::shuffle(sampled.begin(), sampled.end(), gen);
+    sampled.resize(sample_count);
+    std::sort(sampled.begin(), sampled.end());
+    return sampled;
+}
+
 std::vector<PixelPosition> selectFromDepthCompletion(const cv::Mat& depth_A, const cv::Mat& depth_B, int patch_size = 20) 
 {
     CV_Assert(depth_A.size() == depth_B.size());
@@ -105,6 +168,9 @@ std::vector<PixelPosition> selectFromDepthCompletion(const cv::Mat& depth_A, con
 
 void Dataset::addFrame(Frame& cur_frame)
 {
+    const bool use_weighted_sampling = enable_weighted_sampling_;
+    const bool use_random_sampling = (!use_weighted_sampling) && enable_random_sampling_;
+
     /// image
     cv_bridge::CvImagePtr cv_ptr;
     cv_ptr = cv_bridge::toCvCopy(cur_frame.image_msg, sensor_msgs::image_encodings::BGR8);
@@ -118,6 +184,40 @@ void Dataset::addFrame(Frame& cur_frame)
     dp_ptr = cv_bridge::toCvCopy(cur_frame.depth_msg, sensor_msgs::image_encodings::TYPE_32FC1);
     cv::Mat depth_map = dp_ptr->image;  // metric float32
 
+    cv::Mat depth_log = cv::Mat::zeros(depth_map.size(), CV_32FC1);
+    cv::Mat valid_depth_mask = depth_map > 0;
+    cv::Mat safe_depth = depth_map.clone();
+    safe_depth.setTo(1e-6f, safe_depth <= 0);
+    cv::log(safe_depth, depth_log);
+    depth_log.setTo(0, ~valid_depth_mask);
+    cv::Mat grad_x, grad_y, depth_gradient;
+    cv::Sobel(depth_log, grad_x, CV_32F, 1, 0, 3);
+    cv::Sobel(depth_log, grad_y, CV_32F, 0, 1, 3);
+    cv::magnitude(grad_x, grad_y, depth_gradient);
+    double grad_max = 0;
+    cv::minMaxLoc(depth_gradient, nullptr, &grad_max);
+    if (grad_max > 1e-8) depth_gradient /= grad_max;
+
+    cv::Mat gray_image;
+    cv::cvtColor(image_rgb, gray_image, cv::COLOR_RGB2GRAY);
+    cv::Mat color_grad_x, color_grad_y, color_gradient;
+    cv::Sobel(gray_image, color_grad_x, CV_32F, 1, 0, 3);
+    cv::Sobel(gray_image, color_grad_y, CV_32F, 0, 1, 3);
+    cv::magnitude(color_grad_x, color_grad_y, color_gradient);
+    double color_grad_max = 0;
+    cv::minMaxLoc(color_gradient, nullptr, &color_grad_max);
+    if (color_grad_max > 1e-8) color_gradient /= color_grad_max;
+
+    auto get_detail_weight = [&](int u, int v) -> float
+    {
+        if (u < 0 || u >= depth_map.cols || v < 0 || v >= depth_map.rows) return 1e-6f;
+        if (depth_map.at<float>(v, u) <= 0) return 1e-6f;
+        float depth_w = depth_gradient.at<float>(v, u);
+        float color_w = color_gradient.at<float>(v, u);
+        float detail_w = std::max(depth_w, color_w);
+        return std::max(detail_w, 1e-6f);
+    };
+
     /// pose
     Eigen::Quaterniond q_wc;
     Eigen::Vector3d t_wc;
@@ -127,17 +227,26 @@ void Dataset::addFrame(Frame& cur_frame)
     t_wc_.push_back(t_wc);
 
     /// point
-    pcl::PointCloud<pcl::PointXYZRGB>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZRGB>);
-    pcl::fromROSMsg(*cur_frame.point_msg, *cloud);
-    for (const auto& pt : cloud->points)
+    // Depth-only sampling modes skip LiDAR point insertion.
+    if (!use_weighted_sampling && !use_random_sampling)
     {
-        pointcloud_.emplace_back(Eigen::Vector3d(pt.x, pt.y, pt.z));
-        pointcolor_.emplace_back(Eigen::Vector3d(pt.r, pt.g, pt.b) / 255.0);
-        Eigen::Matrix3d R_cw = q_wc.toRotationMatrix().transpose();
-        Eigen::Vector3d t_cw = - R_cw * t_wc;
-        Eigen::Vector3d pt_c = R_cw * pointcloud_.back() + t_cw;
-        assert(pt_c(2) > 0);
-        pointdepth_.push_back(static_cast<float>(pt_c(2)));
+        pcl::PointCloud<pcl::PointXYZRGB>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZRGB>);
+        pcl::fromROSMsg(*cur_frame.point_msg, *cloud);
+        for (const auto& pt : cloud->points)
+        {
+            pointcloud_.emplace_back(Eigen::Vector3d(pt.x, pt.y, pt.z));
+            pointcolor_.emplace_back(Eigen::Vector3d(pt.r, pt.g, pt.b) / 255.0);
+            pointsource_.emplace_back(POINT_SOURCE_LIDAR);
+            Eigen::Matrix3d R_cw = q_wc.toRotationMatrix().transpose();
+            Eigen::Vector3d t_cw = - R_cw * t_wc;
+            Eigen::Vector3d pt_c = R_cw * pointcloud_.back() + t_cw;
+            assert(pt_c(2) > 0);
+            pointdepth_.push_back(static_cast<float>(pt_c(2)));
+
+            int u = static_cast<int>(fx_ * pt_c(0) / pt_c(2) + cx_);
+            int v = static_cast<int>(fy_ * pt_c(1) / pt_c(2) + cy_);
+            pointweight_.push_back(get_detail_weight(u, v));
+        }
     }
 
     /// train & test
@@ -147,7 +256,34 @@ void Dataset::addFrame(Frame& cur_frame)
         is_keyframe_current_ = true;
         std::shared_ptr<Camera> cam = std::make_shared<Camera>();
 
-        if (depth_completion_)
+        if (use_weighted_sampling || use_random_sampling)
+        {
+            // Process raw depth map directly without SPNet
+            // Iterate over all valid depth pixels and create points
+            for (int v = 0; v < depth_map.rows; ++v)
+            {
+                for (int u = 0; u < depth_map.cols; ++u)
+                {
+                    float depth = depth_map.at<float>(v, u);
+                    if (depth <= 0 || depth > max_depth_) continue;
+
+                    cv::Vec3f color = image_rgb.at<cv::Vec3f>(v, u);
+                    Eigen::Vector3d eigen_color(color[0], color[1], color[2]);
+
+                    Eigen::Vector3d cam_point((u - cx_) * depth / fx_, 
+                                            (v - cy_) * depth / fy_, 
+                                            depth);
+                    Eigen::Vector3d world_point = q_wc * cam_point + t_wc;
+
+                    pointcloud_.emplace_back(world_point);
+                    pointcolor_.emplace_back(eigen_color);
+                    pointdepth_.emplace_back(static_cast<float>(depth));
+                    pointsource_.emplace_back(POINT_SOURCE_DEPTH_COMPLETION);
+                    pointweight_.push_back(get_detail_weight(u, v));
+                }
+            }
+        }
+        else if (depth_completion_)
         {
             cv::Mat completed_depth;  // metric float32
             completed_depth = depth_completer_.complete(image_rgb, depth_map);
@@ -193,12 +329,117 @@ void Dataset::addFrame(Frame& cur_frame)
                     pointcloud_.emplace_back(world_point);
                     pointcolor_.emplace_back(eigen_color);
                     pointdepth_.emplace_back(static_cast<float>(depth));
+                    pointsource_.emplace_back(POINT_SOURCE_DEPTH_COMPLETION);
+                    pointweight_.push_back(get_detail_weight(u, v));
                 }
             }
             else
             {
                 // std::cout << "[bef vs aft diff]: " << mean_depth_difference << " m" << std::endl;
             }
+        }
+
+        if (use_weighted_sampling)
+        {
+            int n_points = static_cast<int>(pointcloud_.size());
+            std::vector<int> candidate_indices;
+            candidate_indices.reserve(n_points);
+
+            for (int i = 0; i < n_points; ++i)
+            {
+                candidate_indices.push_back(i);
+            }
+
+            int sampled_count = static_cast<int>(std::ceil(weighted_sampling_ratio_ * candidate_indices.size()));
+            sampled_count = std::max(1, sampled_count);
+            sampled_count = std::min(sampled_count, static_cast<int>(candidate_indices.size()));
+
+            std::vector<int> sampled_indices = weightedSampleIndices(candidate_indices, pointweight_, sampled_count);
+            std::vector<uint8_t> keep_flags(n_points, 0);
+            for (int idx : sampled_indices) keep_flags[idx] = 1;
+
+            Eigen::aligned_vector<Eigen::Vector3d> sampled_pointcloud;
+            Eigen::aligned_vector<Eigen::Vector3d> sampled_pointcolor;
+            std::vector<float> sampled_pointdepth;
+            std::vector<uint8_t> sampled_pointsource;
+            std::vector<float> sampled_pointweight;
+            sampled_pointcloud.reserve(sampled_indices.size());
+            sampled_pointcolor.reserve(sampled_indices.size());
+            sampled_pointdepth.reserve(sampled_indices.size());
+            sampled_pointsource.reserve(sampled_indices.size());
+            sampled_pointweight.reserve(sampled_indices.size());
+
+            for (int i = 0; i < n_points; ++i)
+            {
+                if (!keep_flags[i]) continue;
+                sampled_pointcloud.emplace_back(pointcloud_[i]);
+                sampled_pointcolor.emplace_back(pointcolor_[i]);
+                sampled_pointdepth.emplace_back(pointdepth_[i]);
+                sampled_pointsource.emplace_back(pointsource_[i]);
+                sampled_pointweight.emplace_back(pointweight_[i]);
+            }
+
+            std::cout << "\033[1;35m Weighted sample " << sampled_indices.size()
+                      << "/" << n_points << " points"
+                      << ""
+                      << "\033[0m";
+
+            pointcloud_.swap(sampled_pointcloud);
+            pointcolor_.swap(sampled_pointcolor);
+            pointdepth_.swap(sampled_pointdepth);
+            pointsource_.swap(sampled_pointsource);
+            pointweight_.swap(sampled_pointweight);
+        }
+        else if (use_random_sampling)
+        {
+            int n_points = static_cast<int>(pointcloud_.size());
+            std::vector<int> candidate_indices;
+            candidate_indices.reserve(n_points);
+
+            for (int i = 0; i < n_points; ++i)
+            {
+                candidate_indices.push_back(i);
+            }
+
+            int sampled_count = static_cast<int>(std::ceil(random_sampling_ratio_ * candidate_indices.size()));
+            sampled_count = std::max(1, sampled_count);
+            sampled_count = std::min(sampled_count, static_cast<int>(candidate_indices.size()));
+
+            std::vector<int> sampled_indices = randomSampleIndices(candidate_indices, sampled_count);
+            std::vector<uint8_t> keep_flags(n_points, 0);
+            for (int idx : sampled_indices) keep_flags[idx] = 1;
+
+            Eigen::aligned_vector<Eigen::Vector3d> sampled_pointcloud;
+            Eigen::aligned_vector<Eigen::Vector3d> sampled_pointcolor;
+            std::vector<float> sampled_pointdepth;
+            std::vector<uint8_t> sampled_pointsource;
+            std::vector<float> sampled_pointweight;
+            sampled_pointcloud.reserve(sampled_indices.size());
+            sampled_pointcolor.reserve(sampled_indices.size());
+            sampled_pointdepth.reserve(sampled_indices.size());
+            sampled_pointsource.reserve(sampled_indices.size());
+            sampled_pointweight.reserve(sampled_indices.size());
+
+            for (int i = 0; i < n_points; ++i)
+            {
+                if (!keep_flags[i]) continue;
+                sampled_pointcloud.emplace_back(pointcloud_[i]);
+                sampled_pointcolor.emplace_back(pointcolor_[i]);
+                sampled_pointdepth.emplace_back(pointdepth_[i]);
+                sampled_pointsource.emplace_back(pointsource_[i]);
+                sampled_pointweight.emplace_back(pointweight_[i]);
+            }
+
+            std::cout << "\033[1;35m Random sample " << sampled_indices.size()
+                      << "/" << n_points << " points"
+                      << ""
+                      << "\033[0m";
+
+            pointcloud_.swap(sampled_pointcloud);
+            pointcolor_.swap(sampled_pointcolor);
+            pointdepth_.swap(sampled_pointdepth);
+            pointsource_.swap(sampled_pointsource);
+            pointweight_.swap(sampled_pointweight);
         }
 
         cam->original_image_ = tensor_utils::cvMat2TorchTensor_Float32(image_rgb, torch::kCPU, true);
@@ -265,6 +506,9 @@ GaussianModel::GaussianModel(const Params& prm)
     GAUSSIAN_MODEL_INIT_TENSORS(device_type)
 
     is_init_ = false;
+
+    inserted_from_lidar_ = 0;
+    inserted_from_depth_completion_ = 0;
 
     t_forward_ = 0;
     t_backward_ = 0;
@@ -343,16 +587,22 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
     /// foreground
     int num = static_cast<int>(dataset->pointcloud_.size());
     assert(num > 0);
+    assert(dataset->pointsource_.size() == dataset->pointcloud_.size());
+    assert(dataset->pointweight_.size() == dataset->pointcloud_.size());
     torch::Tensor fused_point_cloud = torch::zeros({num, 3}, torch::kFloat32).cuda();  // (n, 3)
     int deg_2 = (sh_degree_ + 1) * (sh_degree_ + 1);
     torch::Tensor features = torch::zeros({num, 3, deg_2}, torch::kFloat32).cuda();  // (n, 3, 16)
     torch::Tensor scales = torch::zeros({num}, torch::kFloat32).cuda();
 
     double f = (dataset->fx_ + dataset->fy_) / 2;
+    uint64_t init_from_lidar = 0;
+    uint64_t init_from_depth = 0;
     for (int i = 0; i < num; ++i) 
     {
         auto& pt_w = dataset->pointcloud_[i];
         auto& color = dataset->pointcolor_[i];
+        if (dataset->pointsource_[i] == POINT_SOURCE_DEPTH_COMPLETION) ++init_from_depth;
+        else ++init_from_lidar;
         fused_point_cloud.index({i, 0}) = pt_w.x();
         fused_point_cloud.index({i, 1}) = pt_w.y();
         fused_point_cloud.index({i, 2}) = pt_w.z();
@@ -361,7 +611,21 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
         features.index({i, 2, 0}) = RGB2SH(color.z());
 
         double d = dataset->pointdepth_[i];
-        scales.index({i}) = std::log(scaling_scale_ * d / f);
+        float w = std::clamp(dataset->pointweight_[i], 0.0f, 1.0f);
+        double init_scale;
+        if (dataset->enable_detail_weight_scaling_) {
+            float detail_mult = dataset->detail_weight_scale_min_ +
+                                std::pow(1.0f - w, dataset->detail_weight_scale_gamma_) *
+                                (dataset->detail_weight_scale_max_ - dataset->detail_weight_scale_min_);
+            if (w < kFlatDetailThreshold)
+            {
+                detail_mult = std::max(detail_mult, kFlatScaleMultiplier);
+            }
+            init_scale = scaling_scale_ * d / f * static_cast<double>(detail_mult);
+        } else {
+            init_scale = scaling_scale_ * d / f;
+        }
+        scales.index({i}) = std::log(std::max(init_scale, 1e-8));
     }
     scales = scales.unsqueeze(1).repeat({1, 3});  // (n, 3)
     torch::Tensor rots = torch::zeros({num, 4}, torch::kFloat32).cuda();  // (n, 4)
@@ -425,16 +689,28 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
     std::cout << std::fixed << std::setprecision(2) 
               << "\033[1;37m Init Map with " 
               << double(fused_point_cloud.size(0)) / 10000 << "w GS" 
-              << ",\033[0m";
+              << ",\033[0m"
+              << " [LiDAR: " << init_from_lidar
+              << ", Depth: " << init_from_depth << "]";
+
+    inserted_from_lidar_ += init_from_lidar;
+    inserted_from_depth_completion_ += init_from_depth;
 
     dataset->pointcloud_.clear();
     dataset->pointcolor_.clear();
     dataset->pointdepth_.clear();
+    dataset->pointsource_.clear();
+    dataset->pointweight_.clear();
 }
 
-void GaussianModel::saveMap(const std::string& result_path)
+void GaussianModel::saveMap(const std::string& result_path, const std::string& map_name_suffix)
 {
-    std::string pc_path = result_path + "/point_cloud.ply";
+    std::string pc_path = result_path + "/point_cloud";
+    if (!map_name_suffix.empty())
+    {
+        pc_path += map_name_suffix;
+    }
+    pc_path += ".ply";
 
     torch::Tensor xyz = this->xyz_.index({torch::indexing::Slice(skybox_points_num_)}).detach().cpu();
     // torch::Tensor normals = torch::zeros_like(xyz);
@@ -636,6 +912,8 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
     auto rendered_alpha = 1 - std::get<2>(render_pkg).squeeze(0);
 
     int n = dataset->pointcloud_.size();
+    assert(dataset->pointsource_.size() == dataset->pointcloud_.size());
+    assert(dataset->pointweight_.size() == dataset->pointcloud_.size());
     std::vector<float> float_point(n * 3);
     std::vector<float> float_color(n * 3);
     for (size_t i = 0; i < n; ++i) 
@@ -650,6 +928,8 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
     torch::Tensor points = torch::from_blob(float_point.data(), {n, 3}).to(torch::kFloat32).cuda();
     torch::Tensor colors = torch::from_blob(float_color.data(), {n, 3}).to(torch::kFloat32).cuda();
     torch::Tensor depths_in_rsp_frame = torch::from_blob(dataset->pointdepth_.data(), {n}).to(torch::kFloat32).cuda();
+    torch::Tensor point_sources = torch::from_blob(dataset->pointsource_.data(), {n}, torch::kUInt8).to(torch::kCUDA);
+    torch::Tensor point_weights = torch::from_blob(dataset->pointweight_.data(), {n}).to(torch::kFloat32).cuda();
 
     /// filter
     auto R_wc = dataset->R_wc_.back();
@@ -709,12 +989,16 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
     auto filtered_colors = colors.index_select(0, keep_indices_tensor);
     auto filtered_depths_in_rsp_frame = depths_in_rsp_frame.index_select(0, keep_indices_tensor);
     auto filtered_pixels = pixels.index_select(0, keep_indices_tensor);
+    auto filtered_sources = point_sources.index_select(0, keep_indices_tensor);
+    auto filtered_weights = point_weights.index_select(0, keep_indices_tensor);
 
     int H = viewpoint_cam->image_height_, W = viewpoint_cam->image_width_;
     auto filter = [H, W, &rendered_alpha](const torch::Tensor& points, 
                                         const torch::Tensor& colors, 
                                         const torch::Tensor& depths_in_rsp_frame, 
-                                        const torch::Tensor& pixels) 
+                                        const torch::Tensor& pixels,
+                                        const torch::Tensor& sources,
+                                        const torch::Tensor& weights)
     {
         auto in_image = (pixels.index({torch::indexing::Slice(), 0}) >= 0) & 
                         (pixels.index({torch::indexing::Slice(), 0}) < W) &
@@ -731,15 +1015,24 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
         auto filtered_points = points.index({valid_flag, torch::indexing::Slice()});
         auto filtered_colors = colors.index({valid_flag, torch::indexing::Slice()});
         auto filtered_depths = depths_in_rsp_frame.index({valid_flag});
-        return std::make_tuple(filtered_points, filtered_colors, filtered_depths);
+        auto filtered_sources = sources.index({valid_flag});
+        auto filtered_weights = weights.index({valid_flag});
+        return std::make_tuple(filtered_points, filtered_colors, filtered_depths, filtered_sources, filtered_weights);
     };
 
     // auto filtered_pkg = filter(points, colors, depths_in_rsp_frame, pixels);
-    auto filtered_pkg = filter(filtered_points, filtered_colors, filtered_depths_in_rsp_frame, filtered_pixels);
+    auto filtered_pkg = filter(filtered_points, filtered_colors, filtered_depths_in_rsp_frame, filtered_pixels, filtered_sources, filtered_weights);
     
     /// densification
     torch::Tensor fused_point_cloud = std::get<0>(filtered_pkg);  // (n, 3)
     torch::Tensor fused_color = RGB2SH(std::get<1>(filtered_pkg));
+    torch::Tensor fused_sources = std::get<3>(filtered_pkg);
+    torch::Tensor fused_weights = std::get<4>(filtered_pkg);
+
+    uint64_t inserted_from_lidar = fused_sources.eq(POINT_SOURCE_LIDAR).sum().item<int64_t>();
+    uint64_t inserted_from_depth = fused_sources.eq(POINT_SOURCE_DEPTH_COMPLETION).sum().item<int64_t>();
+    pc->inserted_from_lidar_ += inserted_from_lidar;
+    pc->inserted_from_depth_completion_ += inserted_from_depth;
     int num = fused_point_cloud.size(0);
     int deg_2 = (pc->sh_degree_ + 1) * (pc->sh_degree_ + 1);
     torch::Tensor features = torch::zeros({num, 3, deg_2}, torch::kFloat32).cuda();  // (n, 3, 16)
@@ -750,7 +1043,20 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
     torch::Tensor features_rest = features.index({torch::indexing::Slice(),
                           torch::indexing::Slice(),
                           torch::indexing::Slice(1, features.size(2))}).transpose(1, 2).contiguous();  // (n, 15, 3)
-    torch::Tensor scales = torch::log(pc->scaling_scale_ * std::get<2>(filtered_pkg) / focal).unsqueeze(1).repeat({1, 3});  // (n, 3)
+    torch::Tensor depth_term = pc->scaling_scale_ * std::get<2>(filtered_pkg) / focal;
+    torch::Tensor scales;
+    if (dataset->enable_detail_weight_scaling_) {
+        torch::Tensor weights_clamped = torch::clamp(fused_weights, 0.0f, 1.0f);
+        torch::Tensor detail_mult = dataset->detail_weight_scale_min_ +
+                                    torch::pow(1.0f - weights_clamped, dataset->detail_weight_scale_gamma_) *
+                                    (dataset->detail_weight_scale_max_ - dataset->detail_weight_scale_min_);
+        torch::Tensor flat_mask = weights_clamped < kFlatDetailThreshold;
+        torch::Tensor flat_mult = torch::full_like(detail_mult, kFlatScaleMultiplier);
+        detail_mult = torch::where(flat_mask, torch::maximum(detail_mult, flat_mult), detail_mult);
+        scales = torch::log(torch::clamp_min(depth_term * detail_mult, 1e-8f)).unsqueeze(1).repeat({1, 3});
+    } else {
+        scales = torch::log(torch::clamp_min(depth_term, 1e-8f)).unsqueeze(1).repeat({1, 3});
+    }  // (n, 3)
     torch::Tensor rots = torch::zeros({num, 4}, torch::kFloat32).cuda();  // (n, 4)
     rots.index({torch::indexing::Slice(), 0}) = 1;
     torch::Tensor opacities = general_utils::inverse_sigmoid(0.1f * torch::ones({num, 1}, torch::kFloat32).cuda());  // (n, 1)
@@ -759,11 +1065,131 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
 
     std::cout << std::fixed << std::setprecision(2) 
               << "\033[1;32m Insert " << double(fused_point_cloud.size(0)) / 1000 
-              << "k GS" << ",\033[0m";
+              << "k GS" << ",\033[0m"
+              << " [LiDAR: " << inserted_from_lidar
+              << ", Depth: " << inserted_from_depth << "]";
+
+    // Hole filling: lightweight sparse pass to preserve real-time speed.
+    if (dataset->enable_weighted_sampling_ && dataset->enable_hole_filling_)
+    {
+        const auto& cam = dataset->train_cameras_.back();
+        if (cam->original_depth_.numel() > 0 && cam->original_image_.numel() > 0)
+        {
+            torch::Tensor alpha_2d = rendered_alpha;
+            if (alpha_2d.dim() == 3) alpha_2d = alpha_2d.squeeze(0);
+            alpha_2d = alpha_2d.to(torch::kCPU).contiguous();
+
+            torch::Tensor depth_2d = cam->original_depth_.to(torch::kCPU).contiguous();
+            if (depth_2d.dim() == 3) depth_2d = depth_2d.squeeze(0);
+
+            torch::Tensor image_3c = cam->original_image_.to(torch::kCPU).contiguous();
+            if (image_3c.dim() != 3 || image_3c.size(0) != 3)
+            {
+                image_3c = torch::zeros({3, cam->image_height_, cam->image_width_}, torch::kFloat32);
+            }
+
+            const int H = cam->image_height_;
+            const int W = cam->image_width_;
+            const int grid_step = 10;
+            const int min_hole_gaussians = 96;
+            const int max_hole_gaussians = std::max(min_hole_gaussians, static_cast<int>(fused_point_cloud.size(0) * 0.6));
+
+            auto alpha_acc = alpha_2d.accessor<float, 2>();
+            auto depth_acc = depth_2d.accessor<float, 2>();
+            auto image_acc = image_3c.accessor<float, 3>();
+
+            std::vector<float> hole_xyz;
+            std::vector<float> hole_rgb;
+            std::vector<float> hole_scales;
+            hole_xyz.reserve(max_hole_gaussians * 3);
+            hole_rgb.reserve(max_hole_gaussians * 3);
+            hole_scales.reserve(max_hole_gaussians);
+
+            for (int y = 1; y < H - 1 && static_cast<int>(hole_scales.size()) < max_hole_gaussians; y += grid_step)
+            {
+                for (int x = 1; x < W - 1 && static_cast<int>(hole_scales.size()) < max_hole_gaussians; x += grid_step)
+                {
+                    if (y >= alpha_2d.size(0) || x >= alpha_2d.size(1)) continue;
+                    if (alpha_acc[y][x] >= dataset->hole_alpha_threshold_) continue;
+
+                    float d = depth_acc[y][x];
+                    if (d <= 0.0f || d > dataset->max_depth_) continue;
+
+                    // Fast coplanarity proxy: local 4-neighbor depth variation.
+                    float dvar = 0.25f * (
+                        std::abs(d - depth_acc[y - 1][x]) +
+                        std::abs(d - depth_acc[y + 1][x]) +
+                        std::abs(d - depth_acc[y][x - 1]) +
+                        std::abs(d - depth_acc[y][x + 1]));
+                    if (dvar > static_cast<float>(dataset->hole_depth_variance_threshold_ * 2.0)) continue;
+
+                    // Fast texture proxy: local RGB variation (skip detailed regions).
+                    auto color_diff = [&](int yy, int xx) {
+                        float dr = std::abs(image_acc[0][y][x] - image_acc[0][yy][xx]);
+                        float dg = std::abs(image_acc[1][y][x] - image_acc[1][yy][xx]);
+                        float db = std::abs(image_acc[2][y][x] - image_acc[2][yy][xx]);
+                        return (dr + dg + db) / 3.0f;
+                    };
+                    float cvar = 0.25f * (
+                        color_diff(y - 1, x) +
+                        color_diff(y + 1, x) +
+                        color_diff(y, x - 1) +
+                        color_diff(y, x + 1));
+                    if (cvar > static_cast<float>(dataset->hole_color_variance_threshold_ * 1.5)) continue;
+
+                    float x_cam = (x - cam->cx_) * d / cam->fx_;
+                    float y_cam = (y - cam->cy_) * d / cam->fy_;
+                    Eigen::Vector3d pt_cam(x_cam, y_cam, d);
+                    Eigen::Vector3d pt_world = dataset->R_wc_.back() * pt_cam + dataset->t_wc_.back();
+
+                    hole_xyz.push_back(static_cast<float>(pt_world.x()));
+                    hole_xyz.push_back(static_cast<float>(pt_world.y()));
+                    hole_xyz.push_back(static_cast<float>(pt_world.z()));
+
+                    hole_rgb.push_back(image_acc[0][y][x]);
+                    hole_rgb.push_back(image_acc[1][y][x]);
+                    hole_rgb.push_back(image_acc[2][y][x]);
+
+                    float scaled_depth = d * static_cast<float>(dataset->hole_scale_multiplier_);
+                    float init_scale = static_cast<float>(pc->scaling_scale_) * scaled_depth / cam->fx_;
+                    hole_scales.push_back(std::log(std::max(init_scale, 1e-8f)));
+                }
+            }
+
+            if (!hole_scales.empty())
+            {
+                const int n_holes = static_cast<int>(hole_scales.size());
+                torch::Tensor hole_cloud = torch::from_blob(hole_xyz.data(), {n_holes, 3}, torch::kFloat32).clone().to(torch::kCUDA);
+                torch::Tensor hole_colors_tensor = torch::from_blob(hole_rgb.data(), {n_holes, 3}, torch::kFloat32).clone().to(torch::kCUDA);
+                torch::Tensor hole_scales_init = torch::from_blob(hole_scales.data(), {n_holes}, torch::kFloat32).clone().to(torch::kCUDA);
+
+                // Match the regular extend() feature initialization path.
+                torch::Tensor hole_features = torch::zeros({n_holes, 3, deg_2}, torch::kFloat32).cuda();
+                hole_features.index({torch::indexing::Slice(), torch::indexing::Slice(0, 3), 0}) = RGB2SH(hole_colors_tensor);
+                torch::Tensor hole_features_dc = hole_features.index({torch::indexing::Slice(),
+                                                                       torch::indexing::Slice(),
+                                                                       torch::indexing::Slice(0, 1)}).transpose(1, 2).contiguous();
+                torch::Tensor hole_features_rest = hole_features.index({torch::indexing::Slice(),
+                                                                         torch::indexing::Slice(),
+                                                                         torch::indexing::Slice(1, hole_features.size(2))}).transpose(1, 2).contiguous();
+                torch::Tensor hole_scales_tensor = hole_scales_init.unsqueeze(1).repeat({1, 3});
+                torch::Tensor hole_rots = torch::zeros({n_holes, 4}, torch::kFloat32).cuda();
+                hole_rots.index({torch::indexing::Slice(), 0}) = 1;
+                torch::Tensor hole_opacities = general_utils::inverse_sigmoid(0.2f * torch::ones({n_holes, 1}, torch::kFloat32).cuda());
+
+                pc->densificationPostfix(hole_cloud, hole_features_dc, hole_features_rest, hole_opacities, hole_scales_tensor, hole_rots);
+                std::cout << "\033[1;33m [Hole Filling: " << n_holes
+                          << ", grid=" << grid_step
+                          << ", cap=" << max_hole_gaussians << "]\033[0m";
+            }
+        }
+    }
 
     dataset->pointcloud_.clear();
     dataset->pointcolor_.clear();
     dataset->pointdepth_.clear();
+    dataset->pointsource_.clear();
+    dataset->pointweight_.clear();
 }
 
 void decayOptList(int max_iters, const int train_camera_num, 
@@ -874,15 +1300,15 @@ double optimize(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<Gaussia
     return updated_num / opt_list.size();
 }
 
-void evaluateVisualQuality(const std::shared_ptr<Dataset>& dataset, 
-                           std::shared_ptr<GaussianModel>& pc,
-                           const std::string& result_path,
-                           const std::string& lpips_path)
+EvalMetrics evaluateVisualQuality(const std::shared_ptr<Dataset>& dataset,
+                                  std::shared_ptr<GaussianModel>& pc,
+                                  const std::string& result_path,
+                                  const std::string& lpips_path)
 {
+    EvalMetrics metrics;
+
     std::cout << "\n     🎉 Evaluate Visual Quality 🎉\n";
     std::cout << "\n        [Number of Final Gaussians] " << pc->getXYZ().size(0) << std::endl;
-
-    if (fs::exists(result_path)) fs::remove_all(result_path);
     fs::create_directories(result_path);
 
     std::string render_dir_path = result_path + "/render";
@@ -951,6 +1377,9 @@ void evaluateVisualQuality(const std::shared_ptr<Dataset>& dataset,
         psnrs /= dataset->train_cameras_.size();
         ssims /= dataset->train_cameras_.size();
         lpipss /= dataset->train_cameras_.size();
+        metrics.train_psnr = psnrs;
+        metrics.train_ssim = ssims;
+        metrics.train_lpips = lpipss;
         std::cout << std::fixed << std::setprecision(2) << "        [Training View PSNR] " << psnrs << std::endl;
         std::cout << std::fixed << std::setprecision(3) << "        [Training View SSIM] " << ssims << std::endl;
         std::cout << std::fixed << std::setprecision(3) << "        [Training View LPIPS] " << lpipss << std::endl;
@@ -1000,8 +1429,13 @@ void evaluateVisualQuality(const std::shared_ptr<Dataset>& dataset,
         psnrs /= dataset->test_cameras_.size();
         ssims /= dataset->test_cameras_.size();
         lpipss /= dataset->test_cameras_.size();
+        metrics.novel_psnr = psnrs;
+        metrics.novel_ssim = ssims;
+        metrics.novel_lpips = lpipss;
         std::cout << std::fixed << std::setprecision(2) << "        [In-Sequence Novel View PSNR] " << psnrs << std::endl;
         std::cout << std::fixed << std::setprecision(3) << "        [In-Sequence Novel View SSIM] " << ssims << std::endl;
         std::cout << std::fixed << std::setprecision(3) << "        [In-Sequence Novel View LPIPS] " << lpipss << std::endl;
     }
+
+    return metrics;
 }
