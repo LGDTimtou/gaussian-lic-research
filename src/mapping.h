@@ -76,6 +76,7 @@ public:
         rgb_edge_canny_high = node["rgb_edge_canny_high"] ? node["rgb_edge_canny_high"].as<double>() : 180.0;
         depth_edge_canny_low = node["depth_edge_canny_low"] ? node["depth_edge_canny_low"].as<double>() : 30.0;
         depth_edge_canny_high = node["depth_edge_canny_high"] ? node["depth_edge_canny_high"].as<double>() : 100.0;
+        tree_max_leaves = node["tree_max_leaves"] ? node["tree_max_leaves"].as<int>() : 0;
         if (height == 512 && width == 640) engine_path = pkg_path + "/ckpt/spnet_512_640.engine";
         if (height == 480 && width == 640) engine_path = pkg_path + "/ckpt/spnet_480_640.engine";
 
@@ -122,6 +123,7 @@ public:
     double rgb_edge_canny_high;
     double depth_edge_canny_low;
     double depth_edge_canny_high;
+    int tree_max_leaves;
     std::string engine_path;
 
     /// gaussian

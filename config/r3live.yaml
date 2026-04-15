@@ -14,6 +14,7 @@ rgb_edge_canny_low: 80
 rgb_edge_canny_high: 180
 depth_edge_canny_low: 30
 depth_edge_canny_high: 100
+tree_max_leaves: 10000
 
 sh_degree: 3
 white_background: false  # no adjustment needed

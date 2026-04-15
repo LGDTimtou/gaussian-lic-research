@@ -78,6 +78,7 @@ public:
         rgb_edge_canny_high_(prm.rgb_edge_canny_high),
         depth_edge_canny_low_(prm.depth_edge_canny_low),
         depth_edge_canny_high_(prm.depth_edge_canny_high),
+        tree_max_leaves_(prm.tree_max_leaves),
         all_frame_num_(0), is_keyframe_current_(false),
         depth_completer_(prm.engine_path, prm.width, prm.height) {}
         
@@ -145,6 +146,7 @@ public:
     double rgb_edge_canny_high_;
     double depth_edge_canny_low_;
     double depth_edge_canny_high_;
+    int tree_max_leaves_;
 
     int all_frame_num_;
     bool is_keyframe_current_;

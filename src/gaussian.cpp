@@ -43,59 +43,105 @@ struct PixelPosition
     int u, v;
 };
 
-void collectQuadtreeLeaves(const cv::Mat& edge_map,
-                           int x,
-                           int y,
-                           int w,
-                           int h,
-                           std::vector<cv::Rect>& leaves)
+std::vector<cv::Rect> buildQuadtreeLeavesLevelwise(const cv::Mat& edge_map,
+                                                   int max_leaves)
 {
-    if (w <= 0 || h <= 0)
+    std::vector<cv::Rect> final_leaves;
+    if (edge_map.empty() || edge_map.rows <= 0 || edge_map.cols <= 0)
     {
-        return;
+        return final_leaves;
     }
 
-    const cv::Rect rect(x, y, w, h);
-    // Keep at least a 2-pixel interior, i.e. minimum outer size 4x4.
-    if (w < 4 || h < 4)
+    std::vector<cv::Rect> frontier;
+    frontier.reserve(1);
+    frontier.emplace_back(0, 0, edge_map.cols, edge_map.rows);
+
+    int leaf_count = 1;
+    const int leaf_limit = (max_leaves > 0) ? max_leaves : std::numeric_limits<int>::max();
+
+    while (!frontier.empty())
     {
-        leaves.push_back(rect);
-        return;
+        std::vector<cv::Rect> next_frontier;
+        next_frontier.reserve(frontier.size() * 4);
+        bool level_split_happened = false;
+        bool limit_reached = false;
+
+        for (const auto& rect : frontier)
+        {
+            if (rect.width <= 0 || rect.height <= 0)
+            {
+                continue;
+            }
+
+            // Keep at least a 2-pixel interior, i.e. minimum outer size 4x4.
+            if (rect.width < 4 || rect.height < 4)
+            {
+                final_leaves.push_back(rect);
+                continue;
+            }
+
+            const bool has_edge = cv::countNonZero(edge_map(rect)) > 0;
+            if (!has_edge)
+            {
+                final_leaves.push_back(rect);
+                continue;
+            }
+
+            const int w1 = rect.width / 2;
+            const int h1 = rect.height / 2;
+            const int w2 = rect.width - w1;
+            const int h2 = rect.height - h1;
+            if (w1 <= 0 || h1 <= 0 || w2 <= 0 || h2 <= 0)
+            {
+                final_leaves.push_back(rect);
+                continue;
+            }
+
+            if (leaf_count + 3 <= leaf_limit)
+            {
+                next_frontier.emplace_back(rect.x, rect.y, w1, h1);
+                next_frontier.emplace_back(rect.x + w1, rect.y, w2, h1);
+                next_frontier.emplace_back(rect.x, rect.y + h1, w1, h2);
+                next_frontier.emplace_back(rect.x + w1, rect.y + h1, w2, h2);
+                leaf_count += 3;
+                level_split_happened = true;
+                if (leaf_count >= leaf_limit)
+                {
+                    limit_reached = true;
+                }
+            }
+            else
+            {
+                final_leaves.push_back(rect);
+                limit_reached = true;
+            }
+        }
+
+        if (!level_split_happened)
+        {
+            break;
+        }
+
+        if (limit_reached)
+        {
+            final_leaves.insert(final_leaves.end(), next_frontier.begin(), next_frontier.end());
+            break;
+        }
+
+        frontier = std::move(next_frontier);
     }
 
-    const cv::Mat roi = edge_map(rect);
-    const bool has_edge = cv::countNonZero(roi) > 0;
-    if (!has_edge)
-    {
-        leaves.push_back(rect);
-        return;
-    }
-
-    const int w1 = w / 2;
-    const int h1 = h / 2;
-    const int w2 = w - w1;
-    const int h2 = h - h1;
-    if (w1 <= 0 || h1 <= 0 || w2 <= 0 || h2 <= 0)
-    {
-        leaves.push_back(rect);
-        return;
-    }
-
-    collectQuadtreeLeaves(edge_map, x, y, w1, h1, leaves);
-    collectQuadtreeLeaves(edge_map, x + w1, y, w2, h1, leaves);
-    collectQuadtreeLeaves(edge_map, x, y + h1, w1, h2, leaves);
-    collectQuadtreeLeaves(edge_map, x + w1, y + h1, w2, h2, leaves);
+    return final_leaves;
 }
 
 cv::Mat renderQuadtreeOverlay(const cv::Mat& rgb_u8,
                               const cv::Mat& edge_map,
                               const cv::Scalar& box_color,
+                              int max_leaves,
                               int& leaf_count)
 {
     cv::Mat overlay = rgb_u8.clone();
-    std::vector<cv::Rect> leaves;
-    leaves.reserve(edge_map.rows * edge_map.cols / 4);
-    collectQuadtreeLeaves(edge_map, 0, 0, edge_map.cols, edge_map.rows, leaves);
+    std::vector<cv::Rect> leaves = buildQuadtreeLeavesLevelwise(edge_map, max_leaves);
     leaf_count = static_cast<int>(leaves.size());
 
     cv::Mat boundary_mask = cv::Mat::zeros(edge_map.rows, edge_map.cols, CV_8U);
@@ -399,6 +445,7 @@ void Dataset::addFrame(Frame& cur_frame)
                 cv::Mat overlay_combined = renderQuadtreeOverlay(rgb_u8_for_overlay,
                                                                  combined_edges,
                                                                  cv::Scalar(255, 255, 0),
+                                                                 tree_max_leaves_,
                                                                  combined_leaf_count);
                 const std::string combined_tree_path = (fs::path(combined_tree_output_dir_) /
                                                         fs::path("tree_combined_" + frame_id + "_leaves-" + std::to_string(combined_leaf_count) + ".png")).string();
@@ -412,6 +459,7 @@ void Dataset::addFrame(Frame& cur_frame)
             cv::Mat overlay_rgb = renderQuadtreeOverlay(rgb_u8_for_overlay,
                                                         rgb_edges,
                                                         cv::Scalar(0, 0, 255),
+                                                        tree_max_leaves_,
                                                         rgb_leaf_count);
             const std::string rgb_tree_path = (fs::path(rgb_tree_output_dir_) /
                                                fs::path("tree_rgb_" + frame_id + "_leaves-" + std::to_string(rgb_leaf_count) + ".png")).string();
@@ -424,6 +472,7 @@ void Dataset::addFrame(Frame& cur_frame)
             cv::Mat overlay_depth = renderQuadtreeOverlay(rgb_u8_for_overlay,
                                                           depth_edges,
                                                           cv::Scalar(0, 255, 0),
+                                                          tree_max_leaves_,
                                                           depth_leaf_count);
             const std::string depth_tree_path = (fs::path(depth_tree_output_dir_) /
                                                  fs::path("tree_depth_" + frame_id + "_leaves-" + std::to_string(depth_leaf_count) + ".png")).string();
