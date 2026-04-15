@@ -69,6 +69,7 @@ public:
         if (node["result_root"]) result_root = node["result_root"].as<std::string>();
 
         select_every_k_frame = node["select_every_k_frame"].as<int>();
+        max_keyframes_handled = node["max_keyframes_handled"] ? node["max_keyframes_handled"].as<int>() : -1;
         depth_completion = node["depth_completion"].as<bool>();
         patch_size = node["patch_size"].as<int>();
         max_depth = node["max_depth"].as<double>();
@@ -116,6 +117,7 @@ public:
     std::string result_root;
 
     int select_every_k_frame;
+    int max_keyframes_handled;
     bool depth_completion;
     int patch_size;
     double max_depth;

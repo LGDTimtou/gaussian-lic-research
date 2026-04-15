@@ -80,6 +80,7 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"patch_size\": " << prm.patch_size << ",\n";
     ofs << "    \"max_depth\": " << std::setprecision(6) << prm.max_depth << ",\n";
     ofs << "    \"select_every_k_frame\": " << prm.select_every_k_frame << ",\n";
+    ofs << "    \"max_keyframes_handled\": " << prm.max_keyframes_handled << ",\n";
     ofs << "    \"scaling_scale\": " << std::setprecision(6) << prm.scaling_scale << ",\n";
     ofs << "    \"scaling_lr\": " << std::setprecision(6) << prm.scaling_lr << ",\n";
     ofs << "    \"optimize_depth\": " << (prm.optimize_depth ? "true" : "false") << ",\n";
@@ -264,6 +265,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
 
     std::shared_ptr<GaussianModel> gaussians = std::make_shared<GaussianModel>(prm);
     std::shared_ptr<Dataset> dataset = std::make_shared<Dataset>(prm);
+    int handled_keyframe_num = 0;
     dataset->setDepthOutputDir((fs::path(run_folder) / fs::path("depth")).string());
     dataset->setEdgeOutputDirs((fs::path(run_folder) / fs::path("edges") / fs::path("rgb")).string(),
                                (fs::path(run_folder) / fs::path("edges") / fs::path("depth")).string(),
@@ -293,6 +295,16 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
         t_end = std::chrono::steady_clock::now();
         if (dataset->is_keyframe_current_)
         {
+            if (dataset->max_keyframes_handled_ != -1 && handled_keyframe_num >= dataset->max_keyframes_handled_)
+            {
+                std::cout << "\033[1;33m Reached max_keyframes_handled="
+                          << dataset->max_keyframes_handled_
+                          << ", stopping.\033[0m" << std::endl;
+                exit_flag = true;
+                break;
+            }
+
+            handled_keyframe_num += 1;
             total_adding_time += std::chrono::duration_cast<std::chrono::duration<double>>(t_end - t_start).count();
             std::cout << "\033[1;33m     Cur Frame " << dataset->all_frame_num_ - 1 << ",\033[0m";
         }
@@ -301,6 +313,10 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
         if (dataset->pointcloud_.empty())
         {
             std::cout << "\033[1;31m No sampled points for this keyframe, skip.\033[0m" << std::endl;
+            if (dataset->max_keyframes_handled_ != -1 && handled_keyframe_num >= dataset->max_keyframes_handled_)
+            {
+                exit_flag = true;
+            }
             continue;
         }
 
@@ -337,6 +353,11 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
         else
         {
             std::cout << "\033[1;36m Optimization disabled\033[0m" << std::endl;
+        }
+
+        if (dataset->max_keyframes_handled_ != -1 && handled_keyframe_num >= dataset->max_keyframes_handled_)
+        {
+            exit_flag = true;
         }
     }
 

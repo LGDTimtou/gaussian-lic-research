@@ -72,6 +72,7 @@ public:
     Dataset(const Params& prm)
       : fx_(prm.fx), fy_(prm.fy), cx_(prm.cx), cy_(prm.cy),
         select_every_k_frame_(prm.select_every_k_frame),
+        max_keyframes_handled_(prm.max_keyframes_handled),
         depth_completion_(prm.depth_completion),
             patch_size_(prm.patch_size), max_depth_(prm.max_depth),
         rgb_edge_canny_low_(prm.rgb_edge_canny_low),
@@ -139,6 +140,7 @@ public:
     double cy_;
 
     int select_every_k_frame_;
+    int max_keyframes_handled_;
     bool depth_completion_;
     int patch_size_;
     double max_depth_;
