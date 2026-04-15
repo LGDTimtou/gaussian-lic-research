@@ -90,10 +90,13 @@ public:
             std::filesystem::create_directories(depth_output_dir_);
         }
     }
-    void setEdgeOutputDirs(const std::string& rgb_edge_output_dir, const std::string& depth_edge_output_dir)
+    void setEdgeOutputDirs(const std::string& rgb_edge_output_dir,
+                           const std::string& depth_edge_output_dir,
+                           const std::string& combined_edge_output_dir)
     {
         rgb_edge_output_dir_ = rgb_edge_output_dir;
         depth_edge_output_dir_ = depth_edge_output_dir;
+        combined_edge_output_dir_ = combined_edge_output_dir;
         if (!rgb_edge_output_dir_.empty())
         {
             std::filesystem::create_directories(rgb_edge_output_dir_);
@@ -101,6 +104,30 @@ public:
         if (!depth_edge_output_dir_.empty())
         {
             std::filesystem::create_directories(depth_edge_output_dir_);
+        }
+        if (!combined_edge_output_dir_.empty())
+        {
+            std::filesystem::create_directories(combined_edge_output_dir_);
+        }
+    }
+    void setTreeOutputDirs(const std::string& rgb_tree_output_dir,
+                           const std::string& depth_tree_output_dir,
+                           const std::string& combined_tree_output_dir)
+    {
+        rgb_tree_output_dir_ = rgb_tree_output_dir;
+        depth_tree_output_dir_ = depth_tree_output_dir;
+        combined_tree_output_dir_ = combined_tree_output_dir;
+        if (!rgb_tree_output_dir_.empty())
+        {
+            std::filesystem::create_directories(rgb_tree_output_dir_);
+        }
+        if (!depth_tree_output_dir_.empty())
+        {
+            std::filesystem::create_directories(depth_tree_output_dir_);
+        }
+        if (!combined_tree_output_dir_.empty())
+        {
+            std::filesystem::create_directories(combined_tree_output_dir_);
         }
     }
 
@@ -139,6 +166,10 @@ public:
     std::string depth_output_dir_;
     std::string rgb_edge_output_dir_;
     std::string depth_edge_output_dir_;
+    std::string combined_edge_output_dir_;
+    std::string rgb_tree_output_dir_;
+    std::string depth_tree_output_dir_;
+    std::string combined_tree_output_dir_;
 };
 
 

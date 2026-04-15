@@ -266,7 +266,11 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     std::shared_ptr<Dataset> dataset = std::make_shared<Dataset>(prm);
     dataset->setDepthOutputDir((fs::path(run_folder) / fs::path("depth")).string());
     dataset->setEdgeOutputDirs((fs::path(run_folder) / fs::path("edges") / fs::path("rgb")).string(),
-                               (fs::path(run_folder) / fs::path("edges") / fs::path("depth")).string());
+                               (fs::path(run_folder) / fs::path("edges") / fs::path("depth")).string(),
+                               (fs::path(run_folder) / fs::path("edges") / fs::path("combined")).string());
+    dataset->setTreeOutputDirs((fs::path(run_folder) / fs::path("tree_output") / fs::path("rgb")).string(),
+                               (fs::path(run_folder) / fs::path("tree_output") / fs::path("depth")).string(),
+                               (fs::path(run_folder) / fs::path("tree_output") / fs::path("combined")).string());
 
     std::chrono::steady_clock::time_point t_start, t_end;
     double total_mapping_time = 0;

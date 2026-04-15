@@ -43,6 +43,88 @@ struct PixelPosition
     int u, v;
 };
 
+void collectQuadtreeLeaves(const cv::Mat& edge_map,
+                           int x,
+                           int y,
+                           int w,
+                           int h,
+                           std::vector<cv::Rect>& leaves)
+{
+    if (w <= 0 || h <= 0)
+    {
+        return;
+    }
+
+    const cv::Rect rect(x, y, w, h);
+    // Keep at least a 2-pixel interior, i.e. minimum outer size 4x4.
+    if (w <= 4 || h <= 4)
+    {
+        leaves.push_back(rect);
+        return;
+    }
+
+    const cv::Mat roi = edge_map(rect);
+    const bool has_edge = cv::countNonZero(roi) > 0;
+    if (!has_edge)
+    {
+        leaves.push_back(rect);
+        return;
+    }
+
+    const int w1 = w / 2;
+    const int h1 = h / 2;
+    const int w2 = w - w1;
+    const int h2 = h - h1;
+    if (w1 <= 0 || h1 <= 0 || w2 <= 0 || h2 <= 0)
+    {
+        leaves.push_back(rect);
+        return;
+    }
+
+    collectQuadtreeLeaves(edge_map, x, y, w1, h1, leaves);
+    collectQuadtreeLeaves(edge_map, x + w1, y, w2, h1, leaves);
+    collectQuadtreeLeaves(edge_map, x, y + h1, w1, h2, leaves);
+    collectQuadtreeLeaves(edge_map, x + w1, y + h1, w2, h2, leaves);
+}
+
+cv::Mat renderQuadtreeOverlay(const cv::Mat& rgb_u8,
+                              const cv::Mat& edge_map,
+                              const cv::Scalar& box_color)
+{
+    cv::Mat overlay = rgb_u8.clone();
+    std::vector<cv::Rect> leaves;
+    leaves.reserve(edge_map.rows * edge_map.cols / 4);
+    collectQuadtreeLeaves(edge_map, 0, 0, edge_map.cols, edge_map.rows, leaves);
+
+    cv::Mat boundary_mask = cv::Mat::zeros(edge_map.rows, edge_map.cols, CV_8U);
+    // Draw outer top and left borders once.
+    if (edge_map.cols > 0)
+    {
+        boundary_mask.row(0).setTo(255);
+    }
+    if (edge_map.rows > 0)
+    {
+        boundary_mask.col(0).setTo(255);
+    }
+
+    // Draw only right and bottom edges per leaf to avoid double-thick shared boundaries.
+    for (const auto& rect : leaves)
+    {
+        const int x0 = rect.x;
+        const int y0 = rect.y;
+        const int x1 = rect.x + rect.width - 1;
+        const int y1 = rect.y + rect.height - 1;
+        if (x1 >= x0 && y1 >= y0)
+        {
+            boundary_mask(cv::Range(y0, y1 + 1), cv::Range(x1, x1 + 1)).setTo(255);
+            boundary_mask(cv::Range(y1, y1 + 1), cv::Range(x0, x1 + 1)).setTo(255);
+        }
+    }
+
+    overlay.setTo(box_color, boundary_mask);
+    return overlay;
+}
+
 std::vector<PixelPosition> selectFromDepthCompletion(const cv::Mat& depth_A, const cv::Mat& depth_B, int patch_size = 20) 
 {
     CV_Assert(depth_A.size() == depth_B.size());
@@ -155,16 +237,25 @@ void Dataset::addFrame(Frame& cur_frame)
         frame_id_ss << std::setw(6) << std::setfill('0') << all_frame_num_;
         const std::string frame_id = frame_id_ss.str();
         cv::Mat depth_for_edges;
+        cv::Mat rgb_edges;
+        cv::Mat depth_edges;
+        cv::Mat rgb_u8_for_overlay;
+        image_rgb.convertTo(rgb_u8_for_overlay, CV_8UC3, 255.0);
 
         if (!rgb_edge_output_dir_.empty())
         {
-            cv::Mat rgb_u8, rgb_gray, rgb_edges;
-            image_rgb.convertTo(rgb_u8, CV_8UC3, 255.0);
-            cv::cvtColor(rgb_u8, rgb_gray, cv::COLOR_RGB2GRAY);
+            cv::Mat rgb_gray;
+            cv::cvtColor(rgb_u8_for_overlay, rgb_gray, cv::COLOR_RGB2GRAY);
             cv::Canny(rgb_gray, rgb_edges, rgb_edge_canny_low_, rgb_edge_canny_high_);
             const std::string rgb_edge_path = (fs::path(rgb_edge_output_dir_) /
                                                fs::path("rgb_edge_" + frame_id + ".png")).string();
             cv::imwrite(rgb_edge_path, rgb_edges);
+        }
+        else
+        {
+            cv::Mat rgb_gray;
+            cv::cvtColor(rgb_u8_for_overlay, rgb_gray, cv::COLOR_RGB2GRAY);
+            cv::Canny(rgb_gray, rgb_edges, rgb_edge_canny_low_, rgb_edge_canny_high_);
         }
 
         if (depth_completion_)
@@ -260,11 +351,69 @@ void Dataset::addFrame(Frame& cur_frame)
                 }
             }
 
-            cv::Mat depth_edges;
             cv::Canny(depth_u8, depth_edges, depth_edge_canny_low_, depth_edge_canny_high_);
             const std::string depth_edge_path = (fs::path(depth_edge_output_dir_) /
                                                  fs::path("depth_edge_" + frame_id + ".png")).string();
             cv::imwrite(depth_edge_path, depth_edges);
+        }
+        else if (!depth_for_edges.empty())
+        {
+            cv::Mat depth_clean = depth_for_edges.clone();
+            cv::patchNaNs(depth_clean, 0.0f);
+            cv::Mat valid_mask = depth_clean > 0;
+            cv::Mat depth_u8 = cv::Mat::zeros(depth_clean.size(), CV_8U);
+            if (cv::countNonZero(valid_mask) > 0)
+            {
+                double min_depth = 0.0;
+                double max_depth = 0.0;
+                cv::minMaxLoc(depth_clean, &min_depth, &max_depth, nullptr, nullptr, valid_mask);
+                if (max_depth > min_depth)
+                {
+                    cv::Mat depth_norm;
+                    depth_clean.convertTo(depth_norm,
+                                          CV_32F,
+                                          255.0 / (max_depth - min_depth),
+                                          -min_depth * 255.0 / (max_depth - min_depth));
+                    cv::Mat invalid_mask;
+                    cv::bitwise_not(valid_mask, invalid_mask);
+                    depth_norm.setTo(0.0f, invalid_mask);
+                    depth_norm.convertTo(depth_u8, CV_8U);
+                }
+            }
+            cv::Canny(depth_u8, depth_edges, depth_edge_canny_low_, depth_edge_canny_high_);
+        }
+
+        if (!combined_edge_output_dir_.empty() && !rgb_edges.empty() && !depth_edges.empty())
+        {
+            cv::Mat combined_edges;
+            cv::bitwise_or(rgb_edges, depth_edges, combined_edges);
+            const std::string combined_edge_path = (fs::path(combined_edge_output_dir_) /
+                                                    fs::path("combined_edge_" + frame_id + ".png")).string();
+            cv::imwrite(combined_edge_path, combined_edges);
+
+            if (!combined_tree_output_dir_.empty())
+            {
+                cv::Mat overlay_combined = renderQuadtreeOverlay(rgb_u8_for_overlay, combined_edges, cv::Scalar(255, 255, 0));
+                const std::string combined_tree_path = (fs::path(combined_tree_output_dir_) /
+                                                        fs::path("tree_combined_" + frame_id + ".png")).string();
+                cv::imwrite(combined_tree_path, overlay_combined);
+            }
+        }
+
+        if (!rgb_tree_output_dir_.empty() && !rgb_edges.empty())
+        {
+            cv::Mat overlay_rgb = renderQuadtreeOverlay(rgb_u8_for_overlay, rgb_edges, cv::Scalar(0, 0, 255));
+            const std::string rgb_tree_path = (fs::path(rgb_tree_output_dir_) /
+                                               fs::path("tree_rgb_" + frame_id + ".png")).string();
+            cv::imwrite(rgb_tree_path, overlay_rgb);
+        }
+
+        if (!depth_tree_output_dir_.empty() && !depth_edges.empty())
+        {
+            cv::Mat overlay_depth = renderQuadtreeOverlay(rgb_u8_for_overlay, depth_edges, cv::Scalar(0, 255, 0));
+            const std::string depth_tree_path = (fs::path(depth_tree_output_dir_) /
+                                                 fs::path("tree_depth_" + frame_id + ".png")).string();
+            cv::imwrite(depth_tree_path, overlay_depth);
         }
 
         cam->original_image_ = tensor_utils::cvMat2TorchTensor_Float32(image_rgb, torch::kCPU, true);
