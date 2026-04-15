@@ -73,7 +73,11 @@ public:
       : fx_(prm.fx), fy_(prm.fy), cx_(prm.cx), cy_(prm.cy),
         select_every_k_frame_(prm.select_every_k_frame),
         depth_completion_(prm.depth_completion),
-                patch_size_(prm.patch_size), max_depth_(prm.max_depth),
+            patch_size_(prm.patch_size), max_depth_(prm.max_depth),
+        rgb_edge_canny_low_(prm.rgb_edge_canny_low),
+        rgb_edge_canny_high_(prm.rgb_edge_canny_high),
+        depth_edge_canny_low_(prm.depth_edge_canny_low),
+        depth_edge_canny_high_(prm.depth_edge_canny_high),
         all_frame_num_(0), is_keyframe_current_(false),
         depth_completer_(prm.engine_path, prm.width, prm.height) {}
         
@@ -84,6 +88,19 @@ public:
         if (!depth_output_dir_.empty())
         {
             std::filesystem::create_directories(depth_output_dir_);
+        }
+    }
+    void setEdgeOutputDirs(const std::string& rgb_edge_output_dir, const std::string& depth_edge_output_dir)
+    {
+        rgb_edge_output_dir_ = rgb_edge_output_dir;
+        depth_edge_output_dir_ = depth_edge_output_dir;
+        if (!rgb_edge_output_dir_.empty())
+        {
+            std::filesystem::create_directories(rgb_edge_output_dir_);
+        }
+        if (!depth_edge_output_dir_.empty())
+        {
+            std::filesystem::create_directories(depth_edge_output_dir_);
         }
     }
 
@@ -97,6 +114,10 @@ public:
     bool depth_completion_;
     int patch_size_;
     double max_depth_;
+    double rgb_edge_canny_low_;
+    double rgb_edge_canny_high_;
+    double depth_edge_canny_low_;
+    double depth_edge_canny_high_;
 
     int all_frame_num_;
     bool is_keyframe_current_;
@@ -116,6 +137,8 @@ public:
     DepthCompleter depth_completer_;
 
     std::string depth_output_dir_;
+    std::string rgb_edge_output_dir_;
+    std::string depth_edge_output_dir_;
 };
 
 

@@ -72,6 +72,10 @@ public:
         depth_completion = node["depth_completion"].as<bool>();
         patch_size = node["patch_size"].as<int>();
         max_depth = node["max_depth"].as<double>();
+        rgb_edge_canny_low = node["rgb_edge_canny_low"] ? node["rgb_edge_canny_low"].as<double>() : 80.0;
+        rgb_edge_canny_high = node["rgb_edge_canny_high"] ? node["rgb_edge_canny_high"].as<double>() : 180.0;
+        depth_edge_canny_low = node["depth_edge_canny_low"] ? node["depth_edge_canny_low"].as<double>() : 30.0;
+        depth_edge_canny_high = node["depth_edge_canny_high"] ? node["depth_edge_canny_high"].as<double>() : 100.0;
         if (height == 512 && width == 640) engine_path = pkg_path + "/ckpt/spnet_512_640.engine";
         if (height == 480 && width == 640) engine_path = pkg_path + "/ckpt/spnet_480_640.engine";
 
@@ -114,6 +118,10 @@ public:
     bool depth_completion;
     int patch_size;
     double max_depth;
+    double rgb_edge_canny_low;
+    double rgb_edge_canny_high;
+    double depth_edge_canny_low;
+    double depth_edge_canny_high;
     std::string engine_path;
 
     /// gaussian

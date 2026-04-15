@@ -151,10 +151,27 @@ void Dataset::addFrame(Frame& cur_frame)
         is_keyframe_current_ = true;
         std::shared_ptr<Camera> cam = std::make_shared<Camera>();
 
+        std::stringstream frame_id_ss;
+        frame_id_ss << std::setw(6) << std::setfill('0') << all_frame_num_;
+        const std::string frame_id = frame_id_ss.str();
+        cv::Mat depth_for_edges;
+
+        if (!rgb_edge_output_dir_.empty())
+        {
+            cv::Mat rgb_u8, rgb_gray, rgb_edges;
+            image_rgb.convertTo(rgb_u8, CV_8UC3, 255.0);
+            cv::cvtColor(rgb_u8, rgb_gray, cv::COLOR_RGB2GRAY);
+            cv::Canny(rgb_gray, rgb_edges, rgb_edge_canny_low_, rgb_edge_canny_high_);
+            const std::string rgb_edge_path = (fs::path(rgb_edge_output_dir_) /
+                                               fs::path("rgb_edge_" + frame_id + ".png")).string();
+            cv::imwrite(rgb_edge_path, rgb_edges);
+        }
+
         if (depth_completion_)
         {
             cv::Mat completed_depth;  // metric float32
             completed_depth = depth_completer_.complete(image_rgb, depth_map);
+            depth_for_edges = completed_depth;
 
             if (!depth_output_dir_.empty())
             {
@@ -216,6 +233,38 @@ void Dataset::addFrame(Frame& cur_frame)
             {
                 // std::cout << "[bef vs aft diff]: " << mean_depth_difference << " m" << std::endl;
             }
+        }
+
+        if (!depth_edge_output_dir_.empty() && !depth_for_edges.empty())
+        {
+            cv::Mat depth_clean = depth_for_edges.clone();
+            cv::patchNaNs(depth_clean, 0.0f);
+            cv::Mat valid_mask = depth_clean > 0;
+            cv::Mat depth_u8 = cv::Mat::zeros(depth_clean.size(), CV_8U);
+            if (cv::countNonZero(valid_mask) > 0)
+            {
+                double min_depth = 0.0;
+                double max_depth = 0.0;
+                cv::minMaxLoc(depth_clean, &min_depth, &max_depth, nullptr, nullptr, valid_mask);
+                if (max_depth > min_depth)
+                {
+                    cv::Mat depth_norm;
+                    depth_clean.convertTo(depth_norm,
+                                          CV_32F,
+                                          255.0 / (max_depth - min_depth),
+                                          -min_depth * 255.0 / (max_depth - min_depth));
+                    cv::Mat invalid_mask;
+                    cv::bitwise_not(valid_mask, invalid_mask);
+                    depth_norm.setTo(0.0f, invalid_mask);
+                    depth_norm.convertTo(depth_u8, CV_8U);
+                }
+            }
+
+            cv::Mat depth_edges;
+            cv::Canny(depth_u8, depth_edges, depth_edge_canny_low_, depth_edge_canny_high_);
+            const std::string depth_edge_path = (fs::path(depth_edge_output_dir_) /
+                                                 fs::path("depth_edge_" + frame_id + ".png")).string();
+            cv::imwrite(depth_edge_path, depth_edges);
         }
 
         cam->original_image_ = tensor_utils::cvMat2TorchTensor_Float32(image_rgb, torch::kCPU, true);
