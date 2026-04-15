@@ -53,6 +53,7 @@ enum PointSourceType : uint8_t
 {
     POINT_SOURCE_LIDAR = 0,
     POINT_SOURCE_DEPTH_COMPLETION = 1,
+    POINT_SOURCE_BACKGROUND = 2,
 };
 
 struct EvalMetrics

@@ -350,10 +350,26 @@ torch::Tensor GaussianModel::getExposure()
 void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
 {
     /// foreground
-    int num = static_cast<int>(dataset->pointcloud_.size());
-    assert(num > 0);
+    int total_num = static_cast<int>(dataset->pointcloud_.size());
+    assert(total_num > 0);
     assert(dataset->pointsource_.size() == dataset->pointcloud_.size());
     assert(dataset->pointweight_.size() == dataset->pointcloud_.size());
+
+    std::vector<int> foreground_indices;
+    foreground_indices.reserve(total_num);
+    uint64_t skipped_background = 0;
+    for (int i = 0; i < total_num; ++i)
+    {
+        if (dataset->pointsource_[i] == POINT_SOURCE_BACKGROUND)
+        {
+            ++skipped_background;
+            continue;
+        }
+        foreground_indices.push_back(i);
+    }
+
+    int num = static_cast<int>(foreground_indices.size());
+    assert(num > 0);
     torch::Tensor fused_point_cloud = torch::zeros({num, 3}, torch::kFloat32).cuda();  // (n, 3)
     int deg_2 = (sh_degree_ + 1) * (sh_degree_ + 1);
     torch::Tensor features = torch::zeros({num, 3, deg_2}, torch::kFloat32).cuda();  // (n, 3, 16)
@@ -362,11 +378,12 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
     double f = (dataset->fx_ + dataset->fy_) / 2;
     uint64_t init_from_lidar = 0;
     uint64_t init_from_depth = 0;
-    for (int i = 0; i < num; ++i) 
+    for (int i = 0; i < num; ++i)
     {
-        auto& pt_w = dataset->pointcloud_[i];
-        auto& color = dataset->pointcolor_[i];
-        if (dataset->pointsource_[i] == POINT_SOURCE_DEPTH_COMPLETION) ++init_from_depth;
+        int idx = foreground_indices[i];
+        auto& pt_w = dataset->pointcloud_[idx];
+        auto& color = dataset->pointcolor_[idx];
+        if (dataset->pointsource_[idx] == POINT_SOURCE_DEPTH_COMPLETION) ++init_from_depth;
         else ++init_from_lidar;
         fused_point_cloud.index({i, 0}) = pt_w.x();
         fused_point_cloud.index({i, 1}) = pt_w.y();
@@ -375,7 +392,7 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
         features.index({i, 1, 0}) = RGB2SH(color.y());
         features.index({i, 2, 0}) = RGB2SH(color.z());
 
-        double d = dataset->pointdepth_[i];
+        double d = dataset->pointdepth_[idx];
         double init_scale = scaling_scale_ * d / f;
         scales.index({i}) = std::log(std::max(init_scale, 1e-8));
     }
@@ -384,10 +401,13 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
     rots.index({torch::indexing::Slice(), 0}) = 1;
     torch::Tensor opacities = general_utils::inverse_sigmoid(0.1f * torch::ones({num, 1}, torch::kFloat32).cuda());  // (n, 1)
 
-    /// sky
-    if (skybox_points_num_ > 0)
+    /// background splats (skybox) are disabled to keep only LIC foreground gaussians
+    const bool include_background_splats = false;
+    int active_background_splats = 0;
+    if (include_background_splats && skybox_points_num_ > 0)
     {
         int num = skybox_points_num_;
+        active_background_splats = num;
         double radius = skybox_radius_;
         torch::Tensor pi = torch::acos(torch::tensor(-1.0, torch::kFloat32).cuda());
         torch::Tensor theta = 2.0 * pi * torch::rand({num}, torch::kFloat32).cuda();
@@ -416,6 +436,7 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
         rots = torch::cat({sky_rots, rots}, 0);
         opacities = torch::cat({sky_opacities, opacities}, 0);
     }
+    skybox_points_num_ = active_background_splats;
 
     this->xyz_ = fused_point_cloud.requires_grad_();  // (n, 3)
     // this->xyz_ = fused_point_cloud.requires_grad_(false);  // fix xyz
@@ -443,7 +464,8 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
               << double(fused_point_cloud.size(0)) / 10000 << "w GS" 
               << ",\033[0m"
               << " [LiDAR: " << init_from_lidar
-              << ", Depth: " << init_from_depth << "]";
+              << ", Depth: " << init_from_depth
+              << ", Background filtered: " << skipped_background << "]";
 
     inserted_from_lidar_ += init_from_lidar;
     inserted_from_depth_completion_ += init_from_depth;
@@ -762,8 +784,9 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
         auto x_coords = pixels.index({torch::indexing::Slice(), 0}).clamp(0, W - 1);
         auto y_coords = pixels.index({torch::indexing::Slice(), 1}).clamp(0, H - 1);
         auto opaque = rendered_alpha.index({y_coords, x_coords}) < 0.99;  // (n) bool
+        auto foreground_only = sources.ne(POINT_SOURCE_BACKGROUND);
 
-        auto valid_flag = torch::logical_and(torch::logical_and(in_image, positive_depth), opaque);
+        auto valid_flag = torch::logical_and(torch::logical_and(torch::logical_and(in_image, positive_depth), opaque), foreground_only);
         auto filtered_points = points.index({valid_flag, torch::indexing::Slice()});
         auto filtered_colors = colors.index({valid_flag, torch::indexing::Slice()});
         auto filtered_depths = depths_in_rsp_frame.index({valid_flag});
