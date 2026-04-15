@@ -57,7 +57,7 @@ void collectQuadtreeLeaves(const cv::Mat& edge_map,
 
     const cv::Rect rect(x, y, w, h);
     // Keep at least a 2-pixel interior, i.e. minimum outer size 4x4.
-    if (w <= 4 || h <= 4)
+    if (w < 4 || h < 4)
     {
         leaves.push_back(rect);
         return;
@@ -89,12 +89,14 @@ void collectQuadtreeLeaves(const cv::Mat& edge_map,
 
 cv::Mat renderQuadtreeOverlay(const cv::Mat& rgb_u8,
                               const cv::Mat& edge_map,
-                              const cv::Scalar& box_color)
+                              const cv::Scalar& box_color,
+                              int& leaf_count)
 {
     cv::Mat overlay = rgb_u8.clone();
     std::vector<cv::Rect> leaves;
     leaves.reserve(edge_map.rows * edge_map.cols / 4);
     collectQuadtreeLeaves(edge_map, 0, 0, edge_map.cols, edge_map.rows, leaves);
+    leaf_count = static_cast<int>(leaves.size());
 
     cv::Mat boundary_mask = cv::Mat::zeros(edge_map.rows, edge_map.cols, CV_8U);
     // Draw outer top and left borders once.
@@ -393,26 +395,38 @@ void Dataset::addFrame(Frame& cur_frame)
 
             if (!combined_tree_output_dir_.empty())
             {
-                cv::Mat overlay_combined = renderQuadtreeOverlay(rgb_u8_for_overlay, combined_edges, cv::Scalar(255, 255, 0));
+                int combined_leaf_count = 0;
+                cv::Mat overlay_combined = renderQuadtreeOverlay(rgb_u8_for_overlay,
+                                                                 combined_edges,
+                                                                 cv::Scalar(255, 255, 0),
+                                                                 combined_leaf_count);
                 const std::string combined_tree_path = (fs::path(combined_tree_output_dir_) /
-                                                        fs::path("tree_combined_" + frame_id + ".png")).string();
+                                                        fs::path("tree_combined_" + frame_id + "_leaves-" + std::to_string(combined_leaf_count) + ".png")).string();
                 cv::imwrite(combined_tree_path, overlay_combined);
             }
         }
 
         if (!rgb_tree_output_dir_.empty() && !rgb_edges.empty())
         {
-            cv::Mat overlay_rgb = renderQuadtreeOverlay(rgb_u8_for_overlay, rgb_edges, cv::Scalar(0, 0, 255));
+            int rgb_leaf_count = 0;
+            cv::Mat overlay_rgb = renderQuadtreeOverlay(rgb_u8_for_overlay,
+                                                        rgb_edges,
+                                                        cv::Scalar(0, 0, 255),
+                                                        rgb_leaf_count);
             const std::string rgb_tree_path = (fs::path(rgb_tree_output_dir_) /
-                                               fs::path("tree_rgb_" + frame_id + ".png")).string();
+                                               fs::path("tree_rgb_" + frame_id + "_leaves-" + std::to_string(rgb_leaf_count) + ".png")).string();
             cv::imwrite(rgb_tree_path, overlay_rgb);
         }
 
         if (!depth_tree_output_dir_.empty() && !depth_edges.empty())
         {
-            cv::Mat overlay_depth = renderQuadtreeOverlay(rgb_u8_for_overlay, depth_edges, cv::Scalar(0, 255, 0));
+            int depth_leaf_count = 0;
+            cv::Mat overlay_depth = renderQuadtreeOverlay(rgb_u8_for_overlay,
+                                                          depth_edges,
+                                                          cv::Scalar(0, 255, 0),
+                                                          depth_leaf_count);
             const std::string depth_tree_path = (fs::path(depth_tree_output_dir_) /
-                                                 fs::path("tree_depth_" + frame_id + ".png")).string();
+                                                 fs::path("tree_depth_" + frame_id + "_leaves-" + std::to_string(depth_leaf_count) + ".png")).string();
             cv::imwrite(depth_tree_path, overlay_depth);
         }
 
