@@ -156,6 +156,17 @@ void Dataset::addFrame(Frame& cur_frame)
             cv::Mat completed_depth;  // metric float32
             completed_depth = depth_completer_.complete(image_rgb, depth_map);
 
+            if (!depth_output_dir_.empty())
+            {
+                cv::Mat completed_depth_mm;
+                completed_depth.convertTo(completed_depth_mm, CV_16U, 1000.0);
+                std::stringstream depth_name_ss;
+                depth_name_ss << std::setw(6) << std::setfill('0') << all_frame_num_;
+                std::string depth_path = (fs::path(depth_output_dir_) /
+                                          fs::path("spnet_depth_" + depth_name_ss.str() + ".png")).string();
+                cv::imwrite(depth_path, completed_depth_mm);
+            }
+
             cv::Mat mask_known = depth_map > 0;  // 0/255 uint8
             cv::Mat completed_depth_known;
             completed_depth.copyTo(completed_depth_known, mask_known);

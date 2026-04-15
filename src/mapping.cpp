@@ -264,6 +264,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
 
     std::shared_ptr<GaussianModel> gaussians = std::make_shared<GaussianModel>(prm);
     std::shared_ptr<Dataset> dataset = std::make_shared<Dataset>(prm);
+    dataset->setDepthOutputDir((fs::path(run_folder) / fs::path("depth")).string());
 
     std::chrono::steady_clock::time_point t_start, t_end;
     double total_mapping_time = 0;

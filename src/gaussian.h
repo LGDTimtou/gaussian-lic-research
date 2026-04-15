@@ -78,6 +78,14 @@ public:
         depth_completer_(prm.engine_path, prm.width, prm.height) {}
         
     void addFrame(Frame& cur_frame);
+    void setDepthOutputDir(const std::string& depth_output_dir)
+    {
+        depth_output_dir_ = depth_output_dir;
+        if (!depth_output_dir_.empty())
+        {
+            std::filesystem::create_directories(depth_output_dir_);
+        }
+    }
 
 public:
     double fx_;
@@ -106,6 +114,8 @@ public:
     std::vector<std::shared_ptr<Camera>> test_cameras_;
 
     DepthCompleter depth_completer_;
+
+    std::string depth_output_dir_;
 };
 
 
