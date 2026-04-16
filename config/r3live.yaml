@@ -7,7 +7,7 @@ cy: 259.1696
 result_root: /home/ticoucke/Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/tree_new
 
 select_every_k_frame: 5
-max_keyframes_handled: 1  # -1 keeps the original unlimited behavior
+max_keyframes_handled: 20  # -1 keeps the original unlimited behavior
 initial_opacity: 1
 splat_scale_multiplier: 1
 depth_completion: true

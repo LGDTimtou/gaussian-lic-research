@@ -274,6 +274,8 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     dataset->setTreeOutputDirs((fs::path(run_folder) / fs::path("tree_output") / fs::path("rgb")).string(),
                                (fs::path(run_folder) / fs::path("tree_output") / fs::path("depth")).string(),
                                (fs::path(run_folder) / fs::path("tree_output") / fs::path("combined")).string());
+    dataset->setCoverageOutputDir((fs::path(run_folder) / fs::path("coverage")).string());
+    dataset->setRenderedGaussiansOutputDir((fs::path(run_folder) / fs::path("rendered_gaussians_before_insert")).string());
 
     std::chrono::steady_clock::time_point t_start, t_end;
     double total_mapping_time = 0;
@@ -323,6 +325,38 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
 
         if (!gaussians->is_init_)
         {
+            if (!dataset->coverage_output_dir_.empty() && !dataset->train_cameras_.empty())
+            {
+                std::shared_ptr<Camera> viewpoint_cam = dataset->train_cameras_.back();
+                cv::Mat coverage_bgr(viewpoint_cam->image_height_,
+                                     viewpoint_cam->image_width_,
+                                     CV_8UC3,
+                                     cv::Scalar(0, 0, 255));
+                std::string frame_name = viewpoint_cam->image_name_;
+                size_t ext_pos = frame_name.find_last_of('.');
+                if (ext_pos != std::string::npos)
+                {
+                    frame_name = frame_name.substr(0, ext_pos);
+                }
+                const std::string coverage_path =
+                    (fs::path(dataset->coverage_output_dir_) /
+                     fs::path("gaussian_coverage_" + frame_name + ".png")).string();
+                cv::imwrite(coverage_path, coverage_bgr);
+
+                if (!dataset->rendered_gaussians_output_dir_.empty())
+                {
+                    const uint8_t bg_value = gaussians->white_background_ ? 255 : 0;
+                    cv::Mat rendered_bgr(viewpoint_cam->image_height_,
+                                         viewpoint_cam->image_width_,
+                                         CV_8UC3,
+                                         cv::Scalar(bg_value, bg_value, bg_value));
+                    const std::string rendered_path =
+                        (fs::path(dataset->rendered_gaussians_output_dir_) /
+                         fs::path("rendered_gaussians_" + frame_name + ".png")).string();
+                    cv::imwrite(rendered_path, rendered_bgr);
+                }
+            }
+
             /// [3] initialize map
             gaussians->is_init_ = true;
             gaussians_initialized = true;

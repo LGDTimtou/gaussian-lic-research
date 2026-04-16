@@ -132,6 +132,22 @@ public:
             std::filesystem::create_directories(combined_tree_output_dir_);
         }
     }
+    void setCoverageOutputDir(const std::string& coverage_output_dir)
+    {
+        coverage_output_dir_ = coverage_output_dir;
+        if (!coverage_output_dir_.empty())
+        {
+            std::filesystem::create_directories(coverage_output_dir_);
+        }
+    }
+    void setRenderedGaussiansOutputDir(const std::string& rendered_gaussians_output_dir)
+    {
+        rendered_gaussians_output_dir_ = rendered_gaussians_output_dir;
+        if (!rendered_gaussians_output_dir_.empty())
+        {
+            std::filesystem::create_directories(rendered_gaussians_output_dir_);
+        }
+    }
 
 public:
     double fx_;
@@ -175,6 +191,8 @@ public:
     std::string rgb_tree_output_dir_;
     std::string depth_tree_output_dir_;
     std::string combined_tree_output_dir_;
+    std::string coverage_output_dir_;
+    std::string rendered_gaussians_output_dir_;
 };
 
 
