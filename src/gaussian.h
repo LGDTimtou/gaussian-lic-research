@@ -233,6 +233,7 @@ public:
     bool compute_cov3D_python_;
     double lambda_erank_;
     double initial_opacity_;
+    double splat_scale_multiplier_;
 
     double position_lr_;
     double feature_lr_;

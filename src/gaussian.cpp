@@ -454,6 +454,7 @@ GaussianModel::GaussianModel(const Params& prm)
     compute_cov3D_python_ = prm.compute_cov3D_python;
     lambda_erank_ = prm.lambda_erank;
     initial_opacity_ = prm.initial_opacity;
+    splat_scale_multiplier_ = prm.splat_scale_multiplier;
 
     position_lr_ = prm.position_lr;
     feature_lr_ = prm.feature_lr;
@@ -597,8 +598,8 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
         features.index({i, 2, 0}) = RGB2SH(color.z());
 
         double d = dataset->pointdepth_[idx];
-        double scale_x = d * leaf_size.x() / dataset->fx_;
-        double scale_y = d * leaf_size.y() / dataset->fy_;
+        double scale_x = splat_scale_multiplier_ * d * (leaf_size.x() / 2.0) / dataset->fx_;
+        double scale_y = splat_scale_multiplier_ * d * (leaf_size.y() / 2.0) / dataset->fy_;
         double scale_z = 0.5 * (scale_x + scale_y);
         scales.index({i, 0}) = std::log(std::max(scale_x, 1e-8));
         scales.index({i, 1}) = std::log(std::max(scale_y, 1e-8));
@@ -1034,8 +1035,8 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
     torch::Tensor features_rest = features.index({torch::indexing::Slice(),
                           torch::indexing::Slice(),
                           torch::indexing::Slice(1, features.size(2))}).transpose(1, 2).contiguous();  // (n, 15, 3)
-    torch::Tensor scale_x = std::get<2>(filtered_pkg) * fused_leaf_sizes.index({torch::indexing::Slice(), 0}) / fx;
-    torch::Tensor scale_y = std::get<2>(filtered_pkg) * fused_leaf_sizes.index({torch::indexing::Slice(), 1}) / fy;
+    torch::Tensor scale_x = pc->splat_scale_multiplier_ * std::get<2>(filtered_pkg) * (fused_leaf_sizes.index({torch::indexing::Slice(), 0}) / 2.0f) / fx;
+    torch::Tensor scale_y = pc->splat_scale_multiplier_ * std::get<2>(filtered_pkg) * (fused_leaf_sizes.index({torch::indexing::Slice(), 1}) / 2.0f) / fy;
     torch::Tensor scale_z = 0.5f * (scale_x + scale_y);
     torch::Tensor scales = torch::stack({scale_x, scale_y, scale_z}, 1);
     scales = torch::log(torch::clamp_min(scales, 1e-8f));

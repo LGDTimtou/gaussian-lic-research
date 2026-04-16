@@ -9,6 +9,7 @@ result_root: /home/ticoucke/Dropbox/TIMON/Informatica2Ma/Thesis/project/resultat
 select_every_k_frame: 5
 max_keyframes_handled: 1  # -1 keeps the original unlimited behavior
 initial_opacity: 1
+splat_scale_multiplier: 1
 depth_completion: true
 patch_size: 10
 max_depth: 20

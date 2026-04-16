@@ -79,6 +79,7 @@ public:
         depth_edge_canny_high = node["depth_edge_canny_high"] ? node["depth_edge_canny_high"].as<double>() : 100.0;
         tree_max_leaves = node["tree_max_leaves"] ? node["tree_max_leaves"].as<int>() : 0;
         initial_opacity = node["initial_opacity"] ? node["initial_opacity"].as<double>() : 0.1;
+        splat_scale_multiplier = node["splat_scale_multiplier"] ? node["splat_scale_multiplier"].as<double>() : 0.9;
         if (height == 512 && width == 640) engine_path = pkg_path + "/ckpt/spnet_512_640.engine";
         if (height == 480 && width == 640) engine_path = pkg_path + "/ckpt/spnet_480_640.engine";
 
@@ -127,6 +128,7 @@ public:
     double depth_edge_canny_high;
     int tree_max_leaves;
     double initial_opacity;
+    double splat_scale_multiplier;
     std::string engine_path;
 
     /// gaussian

@@ -82,6 +82,7 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"select_every_k_frame\": " << prm.select_every_k_frame << ",\n";
     ofs << "    \"max_keyframes_handled\": " << prm.max_keyframes_handled << ",\n";
     ofs << "    \"initial_opacity\": " << std::setprecision(6) << prm.initial_opacity << ",\n";
+    ofs << "    \"splat_scale_multiplier\": " << std::setprecision(6) << prm.splat_scale_multiplier << ",\n";
     ofs << "    \"scaling_lr\": " << std::setprecision(6) << prm.scaling_lr << ",\n";
     ofs << "    \"optimize_depth\": " << (prm.optimize_depth ? "true" : "false") << ",\n";
     ofs << "    \"enable_optimization\": " << (prm.enable_optimization ? "true" : "false") << ",\n";
