@@ -140,14 +140,6 @@ public:
             std::filesystem::create_directories(coverage_output_dir_);
         }
     }
-    void setRenderedGaussiansOutputDir(const std::string& rendered_gaussians_output_dir)
-    {
-        rendered_gaussians_output_dir_ = rendered_gaussians_output_dir;
-        if (!rendered_gaussians_output_dir_.empty())
-        {
-            std::filesystem::create_directories(rendered_gaussians_output_dir_);
-        }
-    }
 
 public:
     double fx_;
@@ -192,7 +184,6 @@ public:
     std::string depth_tree_output_dir_;
     std::string combined_tree_output_dir_;
     std::string coverage_output_dir_;
-    std::string rendered_gaussians_output_dir_;
 };
 
 

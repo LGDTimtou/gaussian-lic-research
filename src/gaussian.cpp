@@ -891,29 +891,8 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
     if (pc->white_background_) bg = torch::ones({3}, torch::kFloat32).cuda();
     else bg = torch::zeros({3}, torch::kFloat32).cuda();
     std::shared_ptr<Camera> viewpoint_cam = dataset->train_cameras_.back();
-    auto render_pkg = render(viewpoint_cam, pc, bg, pc->apply_exposure_, false);
-    auto rendered_image = std::get<0>(render_pkg).clamp(0, 1);
+    auto render_pkg = render(viewpoint_cam, pc, bg, pc->apply_exposure_, true);
     auto rendered_alpha = 1 - std::get<2>(render_pkg).squeeze(0);
-
-    if (!dataset->rendered_gaussians_output_dir_.empty())
-    {
-        int H = rendered_image.size(1), W = rendered_image.size(2);
-        torch::Tensor render_cpu = rendered_image.to(torch::kCPU).permute({1, 2, 0}).contiguous();
-        render_cpu = render_cpu.mul(255).clamp(0, 255).to(torch::kU8);
-        cv::Mat render_bgr(H, W, CV_8UC3, render_cpu.data_ptr<uint8_t>());
-        cv::cvtColor(render_bgr, render_bgr, cv::COLOR_RGB2BGR);
-
-        std::string frame_name = viewpoint_cam->image_name_;
-        size_t ext_pos = frame_name.find_last_of('.');
-        if (ext_pos != std::string::npos)
-        {
-            frame_name = frame_name.substr(0, ext_pos);
-        }
-        const std::string rendered_path =
-            (fs::path(dataset->rendered_gaussians_output_dir_) /
-             fs::path("rendered_gaussians_" + frame_name + ".png")).string();
-        cv::imwrite(rendered_path, render_bgr);
-    }
 
     if (!dataset->coverage_output_dir_.empty())
     {
