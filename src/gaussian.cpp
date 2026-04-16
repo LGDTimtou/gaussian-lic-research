@@ -173,66 +173,6 @@ cv::Mat renderQuadtreeOverlay(const cv::Mat& rgb_u8,
     return overlay;
 }
 
-std::vector<PixelPosition> selectFromDepthCompletion(const cv::Mat& depth_A, const cv::Mat& depth_B, int patch_size = 20) 
-{
-    CV_Assert(depth_A.size() == depth_B.size());
-    CV_Assert(depth_A.type() == depth_B.type());
-    
-    int H = depth_A.rows;
-    int W = depth_A.cols;
-    std::vector<PixelPosition> result;
-    result.reserve((H / patch_size) * (W / patch_size));
-
-    for (int i = 0; i < H; i += patch_size) 
-    {
-        for (int j = 0; j < W; j += patch_size) 
-        {
-            int h_end = std::min(i + patch_size, H);
-            int w_end = std::min(j + patch_size, W);
-            
-            bool has_valid_A = false;
-            bool has_valid_B = false;
-            float min_val = std::numeric_limits<float>::max();
-            PixelPosition min_pos;
-            
-            for (int y = i; y < h_end; ++y) 
-            {
-                const float* ptr_A = depth_A.ptr<float>(y);
-                const float* ptr_B = depth_B.ptr<float>(y);
-                
-                for (int x = j; x < w_end; ++x) 
-                {
-                    if (ptr_A[x] > 0) 
-                    {
-                        has_valid_A = true;
-                        y = h_end;
-                        break;
-                    }
-                    
-                    if (ptr_B[x] > 0) 
-                    {
-                        has_valid_B = true;
-                        if (ptr_B[x] < min_val) 
-                        {
-                            min_val = ptr_B[x];
-                            min_pos = {x, y};
-                        }
-                    }
-                }
-            }
-            
-            if (has_valid_A || !has_valid_B) 
-            {
-                continue;
-            }
-            
-            result.push_back(min_pos);
-        }
-    }
-    
-    return result;
-}
-
 void Dataset::addFrame(Frame& cur_frame)
 {
     /// image
@@ -255,24 +195,6 @@ void Dataset::addFrame(Frame& cur_frame)
     tf::pointMsgToEigen(cur_frame.pose_msg->pose.position, t_wc);
     R_wc_.push_back(q_wc.toRotationMatrix());
     t_wc_.push_back(t_wc);
-
-    /// point
-    {
-        pcl::PointCloud<pcl::PointXYZRGB>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZRGB>);
-        pcl::fromROSMsg(*cur_frame.point_msg, *cloud);
-        for (const auto& pt : cloud->points)
-        {
-            pointcloud_.emplace_back(Eigen::Vector3d(pt.x, pt.y, pt.z));
-            pointcolor_.emplace_back(Eigen::Vector3d(pt.r, pt.g, pt.b) / 255.0);
-            pointsource_.emplace_back(POINT_SOURCE_LIDAR);
-            Eigen::Matrix3d R_cw = q_wc.toRotationMatrix().transpose();
-            Eigen::Vector3d t_cw = - R_cw * t_wc;
-            Eigen::Vector3d pt_c = R_cw * pointcloud_.back() + t_cw;
-            assert(pt_c(2) > 0);
-            pointdepth_.push_back(static_cast<float>(pt_c(2)));
-            pointweight_.push_back(1.0f);
-        }
-    }
 
     /// train & test
     int width = image_rgb.cols, height = image_rgb.rows;
@@ -329,46 +251,7 @@ void Dataset::addFrame(Frame& cur_frame)
             cv::Mat depth_difference = completed_depth_known - depth_map;
             double mean_depth_difference = cv::mean(depth_difference, mask_known)[0];
 
-            if (std::abs(mean_depth_difference) < 0.1)
-            {
-                // wanted_depth：non-edge && positive
-                cv::Mat depth_gradient_x, depth_gradient_y;
-                cv::Sobel(completed_depth, depth_gradient_x, CV_32F, 1, 0, 3);
-                cv::Sobel(completed_depth, depth_gradient_y, CV_32F, 0, 1, 3);
-                cv::Mat depth_edges;
-                cv::magnitude(depth_gradient_x, depth_gradient_y, depth_edges);
-                double edge_threshold = 0.1;
-                cv::Mat mask_not_edges = depth_edges < edge_threshold;  // 0/255 uint8
-                completed_depth -= mean_depth_difference;
-                cv::Mat mask = (completed_depth > 0) & mask_not_edges;  // 0/255 uint8
-                cv::Mat wanted_depth;
-                completed_depth.copyTo(wanted_depth, mask);
-
-                // select
-                std::vector<PixelPosition> new_positions = selectFromDepthCompletion(depth_map, wanted_depth, patch_size_);
-                for (const auto& pt : new_positions) 
-                {
-                    int u = pt.u, v = pt.v;
-                    float depth = wanted_depth.at<float>(v, u);
-                    assert(depth > 0);
-                    if (depth > max_depth_) continue;
-
-                    cv::Vec3f color = image_rgb.at<cv::Vec3f>(v, u);
-                    Eigen::Vector3d eigen_color(color[0], color[1], color[2]);
-
-                    Eigen::Vector3d cam_point((u - cx_) * depth / fx_, 
-                                            (v - cy_) * depth / fy_, 
-                                            depth);
-                    Eigen::Vector3d world_point = q_wc * cam_point + t_wc;
-
-                    pointcloud_.emplace_back(world_point);
-                    pointcolor_.emplace_back(eigen_color);
-                    pointdepth_.emplace_back(static_cast<float>(depth));
-                    pointsource_.emplace_back(POINT_SOURCE_DEPTH_COMPLETION);
-                    pointweight_.push_back(1.0f);
-                }
-            }
-            else
+            if (std::abs(mean_depth_difference) >= 0.1)
             {
                 // std::cout << "[bef vs aft diff]: " << mean_depth_difference << " m" << std::endl;
             }
@@ -429,6 +312,54 @@ void Dataset::addFrame(Frame& cur_frame)
                 }
             }
             cv::Canny(depth_u8, depth_edges, depth_edge_canny_low_, depth_edge_canny_high_);
+        }
+
+        cv::Mat quadtree_edge_map;
+        if (!rgb_edges.empty() && !depth_edges.empty())
+        {
+            cv::bitwise_or(rgb_edges, depth_edges, quadtree_edge_map);
+        }
+        else if (!rgb_edges.empty())
+        {
+            quadtree_edge_map = rgb_edges;
+        }
+        else
+        {
+            quadtree_edge_map = depth_edges;
+        }
+
+        const cv::Mat& depth_reference = !depth_for_edges.empty() ? depth_for_edges : depth_map;
+        std::vector<cv::Rect> quadtree_leaves = buildQuadtreeLeavesLevelwise(quadtree_edge_map, tree_max_leaves_);
+        for (const auto& leaf : quadtree_leaves)
+        {
+            int u = leaf.x + leaf.width / 2;
+            int v = leaf.y + leaf.height / 2;
+            u = std::clamp(u, 0, width - 1);
+            v = std::clamp(v, 0, height - 1);
+
+            float depth = depth_reference.at<float>(v, u);
+            if (!(depth > 0))
+            {
+                depth = depth_map.at<float>(v, u);
+            }
+            if (!(depth > 0))
+            {
+                continue;
+            }
+
+            cv::Vec3f color = image_rgb.at<cv::Vec3f>(v, u);
+            Eigen::Vector3d eigen_color(color[0], color[1], color[2]);
+            Eigen::Vector3d cam_point((u - cx_) * depth / fx_,
+                                      (v - cy_) * depth / fy_,
+                                      depth);
+            Eigen::Vector3d world_point = q_wc * cam_point + t_wc;
+
+            pointcloud_.emplace_back(world_point);
+            pointcolor_.emplace_back(eigen_color);
+            pointleaf_size_.emplace_back(static_cast<double>(leaf.width), static_cast<double>(leaf.height));
+            pointdepth_.emplace_back(depth);
+            pointsource_.emplace_back(POINT_SOURCE_DEPTH_COMPLETION);
+            pointweight_.push_back(1.0f);
         }
 
         if (!combined_edge_output_dir_.empty() && !rgb_edges.empty() && !depth_edges.empty())
@@ -522,7 +453,7 @@ GaussianModel::GaussianModel(const Params& prm)
     convert_SHs_python_ = prm.convert_SHs_python;
     compute_cov3D_python_ = prm.compute_cov3D_python;
     lambda_erank_ = prm.lambda_erank;
-    scaling_scale_ = prm.scaling_scale;
+    initial_opacity_ = prm.initial_opacity;
 
     position_lr_ = prm.position_lr;
     feature_lr_ = prm.feature_lr;
@@ -626,6 +557,7 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
     assert(total_num > 0);
     assert(dataset->pointsource_.size() == dataset->pointcloud_.size());
     assert(dataset->pointweight_.size() == dataset->pointcloud_.size());
+    assert(dataset->pointleaf_size_.size() == dataset->pointcloud_.size());
 
     std::vector<int> foreground_indices;
     foreground_indices.reserve(total_num);
@@ -645,9 +577,8 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
     torch::Tensor fused_point_cloud = torch::zeros({num, 3}, torch::kFloat32).cuda();  // (n, 3)
     int deg_2 = (sh_degree_ + 1) * (sh_degree_ + 1);
     torch::Tensor features = torch::zeros({num, 3, deg_2}, torch::kFloat32).cuda();  // (n, 3, 16)
-    torch::Tensor scales = torch::zeros({num}, torch::kFloat32).cuda();
+    torch::Tensor scales = torch::zeros({num, 3}, torch::kFloat32).cuda();
 
-    double f = (dataset->fx_ + dataset->fy_) / 2;
     uint64_t init_from_lidar = 0;
     uint64_t init_from_depth = 0;
     for (int i = 0; i < num; ++i)
@@ -655,6 +586,7 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
         int idx = foreground_indices[i];
         auto& pt_w = dataset->pointcloud_[idx];
         auto& color = dataset->pointcolor_[idx];
+        auto& leaf_size = dataset->pointleaf_size_[idx];
         if (dataset->pointsource_[idx] == POINT_SOURCE_DEPTH_COMPLETION) ++init_from_depth;
         else ++init_from_lidar;
         fused_point_cloud.index({i, 0}) = pt_w.x();
@@ -665,13 +597,16 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
         features.index({i, 2, 0}) = RGB2SH(color.z());
 
         double d = dataset->pointdepth_[idx];
-        double init_scale = scaling_scale_ * d / f;
-        scales.index({i}) = std::log(std::max(init_scale, 1e-8));
+        double scale_x = d * leaf_size.x() / dataset->fx_;
+        double scale_y = d * leaf_size.y() / dataset->fy_;
+        double scale_z = 0.5 * (scale_x + scale_y);
+        scales.index({i, 0}) = std::log(std::max(scale_x, 1e-8));
+        scales.index({i, 1}) = std::log(std::max(scale_y, 1e-8));
+        scales.index({i, 2}) = std::log(std::max(scale_z, 1e-8));
     }
-    scales = scales.unsqueeze(1).repeat({1, 3});  // (n, 3)
     torch::Tensor rots = torch::zeros({num, 4}, torch::kFloat32).cuda();  // (n, 4)
     rots.index({torch::indexing::Slice(), 0}) = 1;
-    torch::Tensor opacities = general_utils::inverse_sigmoid(0.1f * torch::ones({num, 1}, torch::kFloat32).cuda());  // (n, 1)
+    torch::Tensor opacities = general_utils::inverse_sigmoid(initial_opacity_ * torch::ones({num, 1}, torch::kFloat32).cuda());  // (n, 1)
 
     /// background splats (skybox) are disabled to keep only LIC foreground gaussians
     const bool include_background_splats = false;
@@ -744,6 +679,7 @@ void GaussianModel::initialize(const std::shared_ptr<Dataset>& dataset)
 
     dataset->pointcloud_.clear();
     dataset->pointcolor_.clear();
+    dataset->pointleaf_size_.clear();
     dataset->pointdepth_.clear();
     dataset->pointsource_.clear();
     dataset->pointweight_.clear();
@@ -960,8 +896,10 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
     int n = dataset->pointcloud_.size();
     assert(dataset->pointsource_.size() == dataset->pointcloud_.size());
     assert(dataset->pointweight_.size() == dataset->pointcloud_.size());
+    assert(dataset->pointleaf_size_.size() == dataset->pointcloud_.size());
     std::vector<float> float_point(n * 3);
     std::vector<float> float_color(n * 3);
+    std::vector<float> float_leaf_size(n * 2);
     for (size_t i = 0; i < n; ++i) 
     {
         float_point[3 * i + 0] = static_cast<float>(dataset->pointcloud_[i][0]);
@@ -970,12 +908,15 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
         float_color[3 * i + 0] = static_cast<float>(dataset->pointcolor_[i][0]);
         float_color[3 * i + 1] = static_cast<float>(dataset->pointcolor_[i][1]);
         float_color[3 * i + 2] = static_cast<float>(dataset->pointcolor_[i][2]);
+        float_leaf_size[2 * i + 0] = static_cast<float>(dataset->pointleaf_size_[i][0]);
+        float_leaf_size[2 * i + 1] = static_cast<float>(dataset->pointleaf_size_[i][1]);
     }
     torch::Tensor points = torch::from_blob(float_point.data(), {n, 3}).to(torch::kFloat32).cuda();
     torch::Tensor colors = torch::from_blob(float_color.data(), {n, 3}).to(torch::kFloat32).cuda();
     torch::Tensor depths_in_rsp_frame = torch::from_blob(dataset->pointdepth_.data(), {n}).to(torch::kFloat32).cuda();
     torch::Tensor point_sources = torch::from_blob(dataset->pointsource_.data(), {n}, torch::kUInt8).to(torch::kCUDA);
     torch::Tensor point_weights = torch::from_blob(dataset->pointweight_.data(), {n}).to(torch::kFloat32).cuda();
+    torch::Tensor leaf_sizes = torch::from_blob(float_leaf_size.data(), {n, 2}).to(torch::kFloat32).cuda();
 
     /// filter
     auto R_wc = dataset->R_wc_.back();
@@ -1037,6 +978,7 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
     auto filtered_pixels = pixels.index_select(0, keep_indices_tensor);
     auto filtered_sources = point_sources.index_select(0, keep_indices_tensor);
     auto filtered_weights = point_weights.index_select(0, keep_indices_tensor);
+    auto filtered_leaf_sizes = leaf_sizes.index_select(0, keep_indices_tensor);
 
     int H = viewpoint_cam->image_height_, W = viewpoint_cam->image_width_;
     auto filter = [H, W, &rendered_alpha](const torch::Tensor& points, 
@@ -1044,7 +986,8 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
                                         const torch::Tensor& depths_in_rsp_frame, 
                                         const torch::Tensor& pixels,
                                         const torch::Tensor& sources,
-                                        const torch::Tensor& weights)
+                                        const torch::Tensor& weights,
+                                        const torch::Tensor& leaf_sizes)
     {
         auto in_image = (pixels.index({torch::indexing::Slice(), 0}) >= 0) & 
                         (pixels.index({torch::indexing::Slice(), 0}) < W) &
@@ -1064,16 +1007,18 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
         auto filtered_depths = depths_in_rsp_frame.index({valid_flag});
         auto filtered_sources = sources.index({valid_flag});
         auto filtered_weights = weights.index({valid_flag});
-        return std::make_tuple(filtered_points, filtered_colors, filtered_depths, filtered_sources, filtered_weights);
+        auto filtered_leaf_sizes = leaf_sizes.index({valid_flag, torch::indexing::Slice()});
+        return std::make_tuple(filtered_points, filtered_colors, filtered_depths, filtered_sources, filtered_weights, filtered_leaf_sizes);
     };
 
     // auto filtered_pkg = filter(points, colors, depths_in_rsp_frame, pixels);
-    auto filtered_pkg = filter(filtered_points, filtered_colors, filtered_depths_in_rsp_frame, filtered_pixels, filtered_sources, filtered_weights);
+    auto filtered_pkg = filter(filtered_points, filtered_colors, filtered_depths_in_rsp_frame, filtered_pixels, filtered_sources, filtered_weights, filtered_leaf_sizes);
     
     /// densification
     torch::Tensor fused_point_cloud = std::get<0>(filtered_pkg);  // (n, 3)
     torch::Tensor fused_color = RGB2SH(std::get<1>(filtered_pkg));
     torch::Tensor fused_sources = std::get<3>(filtered_pkg);
+    torch::Tensor fused_leaf_sizes = std::get<5>(filtered_pkg);
 
     uint64_t inserted_from_lidar = fused_sources.eq(POINT_SOURCE_LIDAR).sum().item<int64_t>();
     uint64_t inserted_from_depth = fused_sources.eq(POINT_SOURCE_DEPTH_COMPLETION).sum().item<int64_t>();
@@ -1089,11 +1034,14 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
     torch::Tensor features_rest = features.index({torch::indexing::Slice(),
                           torch::indexing::Slice(),
                           torch::indexing::Slice(1, features.size(2))}).transpose(1, 2).contiguous();  // (n, 15, 3)
-    torch::Tensor depth_term = pc->scaling_scale_ * std::get<2>(filtered_pkg) / focal;
-    torch::Tensor scales = torch::log(torch::clamp_min(depth_term, 1e-8f)).unsqueeze(1).repeat({1, 3});  // (n, 3)
+    torch::Tensor scale_x = std::get<2>(filtered_pkg) * fused_leaf_sizes.index({torch::indexing::Slice(), 0}) / fx;
+    torch::Tensor scale_y = std::get<2>(filtered_pkg) * fused_leaf_sizes.index({torch::indexing::Slice(), 1}) / fy;
+    torch::Tensor scale_z = 0.5f * (scale_x + scale_y);
+    torch::Tensor scales = torch::stack({scale_x, scale_y, scale_z}, 1);
+    scales = torch::log(torch::clamp_min(scales, 1e-8f));
     torch::Tensor rots = torch::zeros({num, 4}, torch::kFloat32).cuda();  // (n, 4)
     rots.index({torch::indexing::Slice(), 0}) = 1;
-    torch::Tensor opacities = general_utils::inverse_sigmoid(0.1f * torch::ones({num, 1}, torch::kFloat32).cuda());  // (n, 1)
+    torch::Tensor opacities = general_utils::inverse_sigmoid(pc->initial_opacity_ * torch::ones({num, 1}, torch::kFloat32).cuda());  // (n, 1)
 
     pc->densificationPostfix(fused_point_cloud, features_dc, features_rest, opacities, scales, rots);
 
@@ -1105,6 +1053,7 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
 
     dataset->pointcloud_.clear();
     dataset->pointcolor_.clear();
+    dataset->pointleaf_size_.clear();
     dataset->pointdepth_.clear();
     dataset->pointsource_.clear();
     dataset->pointweight_.clear();

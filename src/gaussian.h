@@ -158,6 +158,7 @@ public:
 
     Eigen::aligned_vector<Eigen::Vector3d> pointcloud_;
     Eigen::aligned_vector<Eigen::Vector3d> pointcolor_;
+    Eigen::aligned_vector<Eigen::Vector2d> pointleaf_size_;
     std::vector<float> pointdepth_;
     std::vector<uint8_t> pointsource_;
     std::vector<float> pointweight_;
@@ -231,7 +232,7 @@ public:
     bool convert_SHs_python_;
     bool compute_cov3D_python_;
     double lambda_erank_;
-    double scaling_scale_;
+    double initial_opacity_;
 
     double position_lr_;
     double feature_lr_;

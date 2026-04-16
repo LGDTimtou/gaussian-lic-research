@@ -78,6 +78,7 @@ public:
         depth_edge_canny_low = node["depth_edge_canny_low"] ? node["depth_edge_canny_low"].as<double>() : 30.0;
         depth_edge_canny_high = node["depth_edge_canny_high"] ? node["depth_edge_canny_high"].as<double>() : 100.0;
         tree_max_leaves = node["tree_max_leaves"] ? node["tree_max_leaves"].as<int>() : 0;
+        initial_opacity = node["initial_opacity"] ? node["initial_opacity"].as<double>() : 0.1;
         if (height == 512 && width == 640) engine_path = pkg_path + "/ckpt/spnet_512_640.engine";
         if (height == 480 && width == 640) engine_path = pkg_path + "/ckpt/spnet_480_640.engine";
 
@@ -87,7 +88,6 @@ public:
         convert_SHs_python = node["convert_SHs_python"].as<bool>();
         compute_cov3D_python = node["compute_cov3D_python"].as<bool>();
         lambda_erank = node["lambda_erank"].as<double>();
-        scaling_scale = node["scaling_scale"].as<double>();
 
         position_lr = node["position_lr"].as<double>();
         feature_lr = node["feature_lr"].as<double>();
@@ -126,6 +126,7 @@ public:
     double depth_edge_canny_low;
     double depth_edge_canny_high;
     int tree_max_leaves;
+    double initial_opacity;
     std::string engine_path;
 
     /// gaussian
@@ -135,7 +136,6 @@ public:
     bool convert_SHs_python;
     bool compute_cov3D_python;
     float lambda_erank;
-    double scaling_scale;
 
     double position_lr;
     double feature_lr;
