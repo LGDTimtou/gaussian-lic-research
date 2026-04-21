@@ -344,11 +344,11 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
                                (fs::path(run_folder) / fs::path("tree_output") / fs::path("depth")).string(),
                                (fs::path(run_folder) / fs::path("tree_output") / fs::path("combined")).string());
     dataset->setCoverageOutputDir((fs::path(run_folder) / fs::path("coverage")).string());
-    const std::string intermediate_optimization_dir =
-        (fs::path(run_folder) / fs::path("intermediate_optimization")).string();
+    const std::string optimization_snapshots_dir =
+        (fs::path(run_folder) / fs::path("optimization_snapshots")).string();
     if (prm.optimization_snapshot_interval > 0)
     {
-        fs::create_directories(intermediate_optimization_dir);
+        fs::create_directories(optimization_snapshots_dir);
     }
 
     std::chrono::steady_clock::time_point t_start, t_end;
@@ -458,7 +458,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
             t_start = std::chrono::steady_clock::now();
             double updated_num = optimize(dataset,
                                           gaussians,
-                                          intermediate_optimization_dir,
+                                          optimization_snapshots_dir,
                                           lpips_path);
             torch::cuda::synchronize();
             t_end = std::chrono::steady_clock::now();

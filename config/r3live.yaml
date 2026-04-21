@@ -4,7 +4,7 @@ fx: 431.71205
 fy: 431.70855
 cx: 320.3404
 cy: 259.1696
-result_root: /home/ticoucke/Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/tree_new
+result_root: /home/ticoucke/Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/tree
 
 select_every_k_frame: 5
 max_keyframes_handled: -1  # -1 keeps the original unlimited behavior

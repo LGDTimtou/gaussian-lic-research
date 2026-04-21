@@ -42,6 +42,30 @@ namespace fs = std::filesystem;
 
 namespace {
 
+struct SnapshotEntry
+{
+    std::string snapshot_name;
+    int optimization_count;
+    std::string render_image;
+    double psnr;
+    double ssim;
+    double lpips;
+};
+
+struct FrameSnapshotEntry
+{
+    std::string frame_name;
+    std::string gt_image;
+    std::vector<SnapshotEntry> snapshots;
+};
+
+struct SnapshotManifestCache
+{
+    std::string root_path;
+    std::vector<FrameSnapshotEntry> frames;
+    std::unordered_map<std::string, size_t> frame_index_by_name;
+};
+
 struct LpipsCache
 {
     bool attempted = false;
@@ -54,6 +78,129 @@ LpipsCache& getLpipsCache()
 {
     static LpipsCache cache;
     return cache;
+}
+
+SnapshotManifestCache& getSnapshotManifestCache()
+{
+    static SnapshotManifestCache cache;
+    return cache;
+}
+
+std::string jsonEscape(const std::string& input)
+{
+    std::string out;
+    out.reserve(input.size());
+    for (char c : input)
+    {
+        switch (c)
+        {
+            case '\\': out += "\\\\"; break;
+            case '"': out += "\\\""; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20)
+                {
+                    std::ostringstream ss;
+                    ss << "\\u"
+                       << std::hex << std::setw(4) << std::setfill('0')
+                       << static_cast<int>(static_cast<unsigned char>(c));
+                    out += ss.str();
+                }
+                else
+                {
+                    out += c;
+                }
+        }
+    }
+    return out;
+}
+
+std::string formatJsonNumber(double value)
+{
+    if (std::isnan(value) || std::isinf(value))
+    {
+        return "null";
+    }
+    std::ostringstream ss;
+    ss << std::fixed << std::setprecision(6) << value;
+    return ss.str();
+}
+
+void writeSnapshotManifest(const std::string& output_root)
+{
+    SnapshotManifestCache& cache = getSnapshotManifestCache();
+    const fs::path json_path = fs::path(output_root) / fs::path("snapshots.json");
+    std::ofstream ofs(json_path);
+    if (!ofs.is_open())
+    {
+        std::cerr << "Failed to open snapshot manifest output path: " << json_path << std::endl;
+        return;
+    }
+
+    ofs << "{\n";
+    ofs << "  \"frames\": [\n";
+    for (size_t i = 0; i < cache.frames.size(); ++i)
+    {
+        const FrameSnapshotEntry& frame = cache.frames[i];
+        ofs << "    {\n";
+        ofs << "      \"frame_name\": \"" << jsonEscape(frame.frame_name) << "\",\n";
+        ofs << "      \"gt_image\": \"" << jsonEscape(frame.gt_image) << "\",\n";
+        ofs << "      \"snapshots\": [\n";
+        for (size_t j = 0; j < frame.snapshots.size(); ++j)
+        {
+            const SnapshotEntry& snap = frame.snapshots[j];
+            ofs << "        {\n";
+            ofs << "          \"snapshot_name\": \"" << jsonEscape(snap.snapshot_name) << "\",\n";
+            ofs << "          \"optimization_count\": " << snap.optimization_count << ",\n";
+            ofs << "          \"render_image\": \"" << jsonEscape(snap.render_image) << "\",\n";
+            ofs << "          \"psnr\": " << formatJsonNumber(snap.psnr) << ",\n";
+            ofs << "          \"ssim\": " << formatJsonNumber(snap.ssim) << ",\n";
+            ofs << "          \"lpips\": " << formatJsonNumber(snap.lpips) << "\n";
+            ofs << "        }" << (j + 1 < frame.snapshots.size() ? "," : "") << "\n";
+        }
+        ofs << "      ]\n";
+        ofs << "    }" << (i + 1 < cache.frames.size() ? "," : "") << "\n";
+    }
+    ofs << "  ]\n";
+    ofs << "}\n";
+}
+
+void updateSnapshotManifest(const std::string& output_root,
+                            const std::string& frame_name,
+                            const std::string& gt_image,
+                            const SnapshotEntry& snapshot)
+{
+    SnapshotManifestCache& cache = getSnapshotManifestCache();
+    if (cache.root_path != output_root)
+    {
+        cache.root_path = output_root;
+        cache.frames.clear();
+        cache.frame_index_by_name.clear();
+    }
+
+    auto it = cache.frame_index_by_name.find(frame_name);
+    size_t frame_idx;
+    if (it == cache.frame_index_by_name.end())
+    {
+        frame_idx = cache.frames.size();
+        cache.frame_index_by_name[frame_name] = frame_idx;
+        FrameSnapshotEntry new_frame;
+        new_frame.frame_name = frame_name;
+        new_frame.gt_image = gt_image;
+        cache.frames.push_back(new_frame);
+    }
+    else
+    {
+        frame_idx = it->second;
+    }
+
+    cache.frames[frame_idx].gt_image = gt_image;
+    cache.frames[frame_idx].snapshots.push_back(snapshot);
+    writeSnapshotManifest(output_root);
 }
 
 bool ensureLpipsLoaded(const std::string& lpips_path)
@@ -119,7 +266,7 @@ void saveIntermediateSnapshot(const std::string& intermediate_output_root,
                               const torch::Tensor& rendered_image,
                               const torch::Tensor& gt_image,
                               int frame_optimization_count,
-                              const std::string& snapshot_type,
+                              bool is_baseline,
                               double psnr,
                               double ssim,
                               double lpips)
@@ -141,10 +288,20 @@ void saveIntermediateSnapshot(const std::string& intermediate_output_root,
     cv::Mat render_img(H, W, CV_8UC3, render_cpu.data_ptr<uint8_t>());
     cv::cvtColor(render_img, render_img, cv::COLOR_RGB2BGR);
 
-    std::ostringstream render_name_ss;
-    render_name_ss << "optcount_" << std::setw(6) << std::setfill('0') << frame_optimization_count
-                   << "_" << snapshot_type << ".png";
-    const std::string render_name = render_name_ss.str();
+    std::string snapshot_name;
+    std::string render_name;
+    if (is_baseline)
+    {
+        snapshot_name = "baseline";
+        render_name = "render_baseline.png";
+    }
+    else
+    {
+        std::ostringstream snapshot_ss;
+        snapshot_ss << "opt_" << std::setw(6) << std::setfill('0') << frame_optimization_count;
+        snapshot_name = snapshot_ss.str();
+        render_name = "render_" + snapshot_name + ".png";
+    }
     cv::imwrite((frame_dir / fs::path(render_name)).string(), render_img);
 
     const fs::path gt_path = frame_dir / fs::path("gt.png");
@@ -157,31 +314,15 @@ void saveIntermediateSnapshot(const std::string& intermediate_output_root,
         cv::imwrite(gt_path.string(), gt_img);
     }
 
-    const fs::path metrics_path = frame_dir / fs::path("metrics.csv");
-    const bool write_header = !fs::exists(metrics_path);
-    std::ofstream metrics_file(metrics_path, std::ios::app);
-    if (!metrics_file.is_open())
-    {
-        std::cerr << "Failed to open intermediate metrics output path: " << metrics_path << std::endl;
-        return;
-    }
-    if (write_header)
-    {
-        metrics_file << "frame_optimization_count,snapshot_type,render_file,psnr,ssim,lpips\n";
-    }
-    metrics_file << frame_optimization_count << ","
-                 << snapshot_type << ","
-                 << render_name << ","
-                 << std::fixed << std::setprecision(6) << psnr << ","
-                 << std::fixed << std::setprecision(6) << ssim << ",";
-    if (std::isnan(lpips))
-    {
-        metrics_file << "nan\n";
-    }
-    else
-    {
-        metrics_file << std::fixed << std::setprecision(6) << lpips << "\n";
-    }
+    const std::string gt_rel_path = frame_name + "/gt.png";
+    SnapshotEntry snapshot;
+    snapshot.snapshot_name = snapshot_name;
+    snapshot.optimization_count = frame_optimization_count;
+    snapshot.render_image = frame_name + "/" + render_name;
+    snapshot.psnr = psnr;
+    snapshot.ssim = ssim;
+    snapshot.lpips = lpips;
+    updateSnapshotManifest(intermediate_output_root, frame_name, gt_rel_path, snapshot);
 }
 
 }  // namespace
@@ -1508,7 +1649,7 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
                                      rendered_image_snapshot,
                                      gt_image_snapshot,
                                      frame_optimization_count,
-                                     "before_first_optimization",
+                                     true,
                                      psnr,
                                      ssim,
                                      lpips);
@@ -1553,16 +1694,12 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
             double ssim = loss_utils::ssim(rendered_image_snapshot, gt_image_snapshot).item<double>();
             double lpips = computeLpips(rendered_image_snapshot, gt_image_snapshot, lpips_path);
 
-            std::ostringstream snapshot_type_ss;
-            snapshot_type_ss << "after_" << std::setw(6) << std::setfill('0') << frame_optimization_count
-                             << "_optimizations";
-
             saveIntermediateSnapshot(intermediate_output_root,
                                      viewpoint_cam,
                                      rendered_image_snapshot,
                                      gt_image_snapshot,
                                      frame_optimization_count,
-                                     snapshot_type_ss.str(),
+                                     false,
                                      psnr,
                                      ssim,
                                      lpips);
