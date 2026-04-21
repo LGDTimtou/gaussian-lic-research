@@ -13,11 +13,12 @@ splat_scale_multiplier: 1
 depth_completion: true
 patch_size: 10
 max_depth: 20
-rgb_edge_canny_low: 80
-rgb_edge_canny_high: 180
+rgb_edge_canny_low: 10
+rgb_edge_canny_high: 30
 depth_edge_canny_low: 30
 depth_edge_canny_high: 100
 tree_max_leaves: 50000
+tree_type: kdtree  # options: quadtree, kdtree
 coverage_alpha_threshold: 0.7  # alpha threshold for marking pixel as covered (0-1); higher = less aggressive
 
 sh_degree: 3
@@ -37,7 +38,7 @@ optimize_depth: true
 lambda_depth: 0.005
 iteration_decay: true
 
-enable_optimization: false
+enable_optimization: true
 
 apply_exposure: false
 exposure_lr: 0.001

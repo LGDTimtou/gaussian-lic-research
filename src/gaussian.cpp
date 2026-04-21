@@ -34,6 +34,7 @@
 #include <chrono>
 #include <limits>
 #include <cstring>
+#include <cctype>
 #include <torch/script.h>
 #include <memory>
 
@@ -158,15 +159,139 @@ std::vector<cv::Rect> buildQuadtreeLeavesLevelwise(const cv::Mat& edge_map,
     return final_leaves;
 }
 
+std::vector<cv::Rect> buildKdTreeLeavesLevelwise(const cv::Mat& edge_map,
+                                                 int max_leaves,
+                                                 const cv::Mat& covered_mask)
+{
+    std::vector<cv::Rect> final_leaves;
+    if (edge_map.empty() || edge_map.rows <= 0 || edge_map.cols <= 0)
+    {
+        return final_leaves;
+    }
+
+    std::vector<cv::Rect> frontier;
+    frontier.reserve(1);
+    frontier.emplace_back(0, 0, edge_map.cols, edge_map.rows);
+
+    int leaf_count = 1;
+    const int leaf_limit = (max_leaves > 0) ? max_leaves : std::numeric_limits<int>::max();
+
+    while (!frontier.empty())
+    {
+        std::vector<cv::Rect> next_frontier;
+        next_frontier.reserve(frontier.size() * 2);
+        bool level_split_happened = false;
+        bool limit_reached = false;
+
+        for (const auto& rect : frontier)
+        {
+            if (rect.width <= 0 || rect.height <= 0)
+            {
+                continue;
+            }
+
+            if (isRectFullyCovered(rect, covered_mask))
+            {
+                final_leaves.push_back(rect);
+                continue;
+            }
+
+            const bool has_edge = cv::countNonZero(edge_map(rect)) > 0;
+            if (!has_edge)
+            {
+                final_leaves.push_back(rect);
+                continue;
+            }
+
+            const bool split_vertical = rect.width >= rect.height;
+            if ((split_vertical && rect.width < 4) || (!split_vertical && rect.height < 4))
+            {
+                final_leaves.push_back(rect);
+                continue;
+            }
+
+            if (leaf_count + 1 <= leaf_limit)
+            {
+                if (split_vertical)
+                {
+                    const int w_left = rect.width / 2;
+                    const int w_right = rect.width - w_left;
+                    if (w_left <= 0 || w_right <= 0)
+                    {
+                        final_leaves.push_back(rect);
+                        continue;
+                    }
+                    next_frontier.emplace_back(rect.x, rect.y, w_left, rect.height);
+                    next_frontier.emplace_back(rect.x + w_left, rect.y, w_right, rect.height);
+                }
+                else
+                {
+                    const int h_top = rect.height / 2;
+                    const int h_bottom = rect.height - h_top;
+                    if (h_top <= 0 || h_bottom <= 0)
+                    {
+                        final_leaves.push_back(rect);
+                        continue;
+                    }
+                    next_frontier.emplace_back(rect.x, rect.y, rect.width, h_top);
+                    next_frontier.emplace_back(rect.x, rect.y + h_top, rect.width, h_bottom);
+                }
+                leaf_count += 1;
+                level_split_happened = true;
+                if (leaf_count >= leaf_limit)
+                {
+                    limit_reached = true;
+                }
+            }
+            else
+            {
+                final_leaves.push_back(rect);
+                limit_reached = true;
+            }
+        }
+
+        if (!level_split_happened)
+        {
+            break;
+        }
+
+        if (limit_reached)
+        {
+            final_leaves.insert(final_leaves.end(), next_frontier.begin(), next_frontier.end());
+            break;
+        }
+
+        frontier = std::move(next_frontier);
+    }
+
+    return final_leaves;
+}
+
+std::vector<cv::Rect> buildTreeLeavesLevelwise(const cv::Mat& edge_map,
+                                               int max_leaves,
+                                               const cv::Mat& covered_mask,
+                                               const std::string& tree_type)
+{
+    std::string normalized = tree_type;
+    std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+                   [](unsigned char c){ return static_cast<char>(std::tolower(c)); });
+    if (normalized == "kdtree" || normalized == "kd_tree" || normalized == "kd-tree")
+    {
+        return buildKdTreeLeavesLevelwise(edge_map, max_leaves, covered_mask);
+    }
+    return buildQuadtreeLeavesLevelwise(edge_map, max_leaves, covered_mask);
+}
+
 cv::Mat renderQuadtreeOverlay(const cv::Mat& rgb_u8,
                               const cv::Mat& edge_map,
                               const cv::Scalar& box_color,
                               int max_leaves,
                               const cv::Mat& covered_mask,
+                              const std::string& tree_type,
                               int& leaf_count)
 {
     cv::Mat overlay = rgb_u8.clone();
-    std::vector<cv::Rect> leaves = buildQuadtreeLeavesLevelwise(edge_map, max_leaves, covered_mask);
+    std::vector<cv::Rect> leaves = buildTreeLeavesLevelwise(edge_map, max_leaves, covered_mask, tree_type);
     leaf_count = static_cast<int>(leaves.size());
 
     cv::Mat boundary_mask = cv::Mat::zeros(edge_map.rows, edge_map.cols, CV_8U);
@@ -359,9 +484,10 @@ void Dataset::addFrame(Frame& cur_frame)
         }
 
         const cv::Mat& depth_reference = !depth_for_edges.empty() ? depth_for_edges : depth_map;
-        std::vector<cv::Rect> quadtree_leaves = buildQuadtreeLeavesLevelwise(quadtree_edge_map,
-                                                                              tree_max_leaves_,
-                                                                              coverage_mask_for_quadtree);
+        std::vector<cv::Rect> quadtree_leaves = buildTreeLeavesLevelwise(quadtree_edge_map,
+                                          tree_max_leaves_,
+                                          coverage_mask_for_quadtree,
+                                          tree_type_);
         for (const auto& leaf : quadtree_leaves)
         {
             if (isRectFullyCovered(leaf, coverage_mask_for_quadtree))
@@ -415,6 +541,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                                  cv::Scalar(255, 255, 0),
                                                                  tree_max_leaves_,
                                                                  coverage_mask_for_quadtree,
+                                                                 tree_type_,
                                                                  combined_leaf_count);
                 const std::string combined_tree_path = (fs::path(combined_tree_output_dir_) /
                                                         fs::path("tree_combined_" + frame_id + "_leaves-" + std::to_string(combined_leaf_count) + ".png")).string();
@@ -430,6 +557,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                         cv::Scalar(0, 0, 255),
                                                         tree_max_leaves_,
                                                         coverage_mask_for_quadtree,
+                                                        tree_type_,
                                                         rgb_leaf_count);
             const std::string rgb_tree_path = (fs::path(rgb_tree_output_dir_) /
                                                fs::path("tree_rgb_" + frame_id + "_leaves-" + std::to_string(rgb_leaf_count) + ".png")).string();
@@ -444,6 +572,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                           cv::Scalar(0, 255, 0),
                                                           tree_max_leaves_,
                                                           coverage_mask_for_quadtree,
+                                                          tree_type_,
                                                           depth_leaf_count);
             const std::string depth_tree_path = (fs::path(depth_tree_output_dir_) /
                                                  fs::path("tree_depth_" + frame_id + "_leaves-" + std::to_string(depth_leaf_count) + ".png")).string();
