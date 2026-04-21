@@ -7,6 +7,8 @@ cy: 243.5295974916248
 result_root: /tmp/gaussian_lic_results
 
 select_every_k_frame: 5
+optimization_snapshot_interval: 10
+optimization_max_iters: 100
 depth_completion: true
 patch_size: 10
 max_depth: 20

@@ -69,6 +69,8 @@ public:
         if (node["result_root"]) result_root = node["result_root"].as<std::string>();
 
         select_every_k_frame = node["select_every_k_frame"].as<int>();
+        optimization_snapshot_interval = node["optimization_snapshot_interval"] ? node["optimization_snapshot_interval"].as<int>() : 10;
+        optimization_max_iters = node["optimization_max_iters"] ? node["optimization_max_iters"].as<int>() : 100;
         depth_completion = node["depth_completion"].as<bool>();
         patch_size = node["patch_size"].as<int>();
         max_depth = node["max_depth"].as<double>();
@@ -111,6 +113,8 @@ public:
     std::string result_root;
 
     int select_every_k_frame;
+    int optimization_snapshot_interval;
+    int optimization_max_iters;
     bool depth_completion;
     int patch_size;
     double max_depth;

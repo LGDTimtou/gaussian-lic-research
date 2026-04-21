@@ -82,6 +82,7 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"select_every_k_frame\": " << prm.select_every_k_frame << ",\n";
     ofs << "    \"scaling_scale\": " << std::setprecision(6) << prm.scaling_scale << ",\n";
     ofs << "    \"scaling_lr\": " << std::setprecision(6) << prm.scaling_lr << ",\n";
+    ofs << "    \"optimization_max_iters\": " << prm.optimization_max_iters << ",\n";
     ofs << "    \"optimize_depth\": " << (prm.optimize_depth ? "true" : "false") << ",\n";
     ofs << "    \"enable_optimization\": " << (prm.enable_optimization ? "true" : "false") << ",\n";
     ofs << "    \"lambda_depth\": " << std::setprecision(6) << prm.lambda_depth << "\n";
@@ -319,7 +320,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
         if (prm.enable_optimization)
         {
             t_start = std::chrono::steady_clock::now();
-            double updated_num = optimize(dataset, gaussians);
+            double updated_num = optimize(dataset, gaussians, run_folder, lpips_path);
             torch::cuda::synchronize();
             t_end = std::chrono::steady_clock::now();
             total_mapping_time += std::chrono::duration_cast<std::chrono::duration<double>>(t_end - t_start).count();

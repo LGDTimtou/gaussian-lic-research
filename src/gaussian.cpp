@@ -33,10 +33,237 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <unordered_map>
 #include <torch/script.h>
 #include <memory>
 
 namespace fs = std::filesystem;
+
+namespace {
+
+struct SnapshotMetrics
+{
+    double psnr = 0.0;
+    double ssim = 0.0;
+    double lpips = 0.0;
+};
+
+struct SnapshotRecord
+{
+    std::string snapshot_name;
+    uint64_t optimization_count = 0;
+    std::string render_image;
+    double psnr = 0.0;
+    double ssim = 0.0;
+    double lpips = 0.0;
+    bool has_lpips = false;
+};
+
+struct FrameSnapshotRecord
+{
+    std::string frame_name;
+    std::string gt_image;
+    std::vector<SnapshotRecord> snapshots;
+};
+
+struct SnapshotStore
+{
+    std::vector<std::string> frame_order;
+    std::unordered_map<std::string, FrameSnapshotRecord> frames;
+};
+
+SnapshotStore g_snapshot_store;
+
+std::string makeSnapshotLabel(uint64_t optimization_count)
+{
+    if (optimization_count == 0)
+    {
+        return "baseline";
+    }
+
+    std::ostringstream oss;
+    oss << "opt_" << std::setw(6) << std::setfill('0') << optimization_count;
+    return oss.str();
+}
+
+SnapshotMetrics computeSnapshotMetrics(const torch::Tensor& rendered_image,
+                                       const torch::Tensor& gt_image,
+                                       const std::shared_ptr<torch::jit::script::Module>& lpips_model)
+{
+    SnapshotMetrics metrics;
+    auto clamped_rendered = rendered_image.clamp(0, 1);
+    auto clamped_gt = gt_image.clamp(0, 1);
+    metrics.psnr = loss_utils::psnr(clamped_rendered, clamped_gt).mean().item<double>();
+    metrics.ssim = loss_utils::ssim(clamped_rendered, clamped_gt).item<double>();
+    if (lpips_model)
+    {
+        std::vector<torch::jit::IValue> inputs;
+        inputs.push_back(clamped_rendered.unsqueeze(0));
+        inputs.push_back(clamped_gt.unsqueeze(0));
+        metrics.lpips = lpips_model->forward(inputs).toTensor().item<double>();
+    }
+    else
+    {
+        metrics.lpips = std::numeric_limits<double>::quiet_NaN();
+    }
+
+    return metrics;
+}
+
+void saveTensorImage(const torch::Tensor& image, const fs::path& image_path)
+{
+    int height = image.size(1);
+    int width = image.size(2);
+    torch::Tensor cpu_tensor = image.to(torch::kCPU).permute({1, 2, 0}).contiguous();
+    cpu_tensor = cpu_tensor.mul(255).clamp(0, 255).to(torch::kU8);
+    cv::Mat output(height, width, CV_8UC3, cpu_tensor.data_ptr<uint8_t>());
+    cv::Mat bgr_output;
+    cv::cvtColor(output, bgr_output, cv::COLOR_RGB2BGR);
+    cv::imwrite(image_path.string(), bgr_output);
+}
+
+std::string escapeJsonString(const std::string& value)
+{
+    std::ostringstream escaped;
+    for (char ch : value)
+    {
+        switch (ch)
+        {
+            case '"': escaped << "\\\""; break;
+            case '\\': escaped << "\\\\"; break;
+            case '\b': escaped << "\\b"; break;
+            case '\f': escaped << "\\f"; break;
+            case '\n': escaped << "\\n"; break;
+            case '\r': escaped << "\\r"; break;
+            case '\t': escaped << "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(ch) < 0x20)
+                {
+                    escaped << "\\u" << std::hex << std::setw(4) << std::setfill('0')
+                            << static_cast<int>(static_cast<unsigned char>(ch));
+                }
+                else
+                {
+                    escaped << ch;
+                }
+                break;
+        }
+    }
+    return escaped.str();
+}
+
+FrameSnapshotRecord& getOrCreateSnapshotFrameRecord(const std::string& frame_name,
+                                                    const std::string& gt_image)
+{
+    auto [it, inserted] = g_snapshot_store.frames.try_emplace(frame_name);
+    if (inserted)
+    {
+        g_snapshot_store.frame_order.push_back(frame_name);
+        it->second.frame_name = frame_name;
+        it->second.gt_image = gt_image;
+    }
+    return it->second;
+}
+
+void writeSnapshotMetricsJson(const fs::path& json_path)
+{
+    std::ofstream ofs(json_path, std::ios::trunc);
+    if (!ofs.is_open())
+    {
+        std::cerr << "Failed to open snapshot metrics JSON: " << json_path << std::endl;
+        return;
+    }
+
+    ofs << std::fixed;
+    ofs << "{\n";
+    ofs << "  \"frames\": [\n";
+    for (size_t frame_index = 0; frame_index < g_snapshot_store.frame_order.size(); ++frame_index)
+    {
+        const std::string& frame_name = g_snapshot_store.frame_order[frame_index];
+        const auto& frame_record = g_snapshot_store.frames.at(frame_name);
+        ofs << "    {\n";
+        ofs << "      \"frame_name\": \"" << escapeJsonString(frame_record.frame_name) << "\",\n";
+        ofs << "      \"gt_image\": \"" << escapeJsonString(frame_record.gt_image) << "\",\n";
+        ofs << "      \"snapshots\": [\n";
+        for (size_t snapshot_index = 0; snapshot_index < frame_record.snapshots.size(); ++snapshot_index)
+        {
+            const auto& snapshot = frame_record.snapshots[snapshot_index];
+            ofs << "        {\n";
+            ofs << "          \"snapshot_name\": \"" << escapeJsonString(snapshot.snapshot_name) << "\",\n";
+            ofs << "          \"optimization_count\": " << snapshot.optimization_count << ",\n";
+            ofs << "          \"render_image\": \"" << escapeJsonString(snapshot.render_image) << "\",\n";
+            ofs << "          \"psnr\": " << std::setprecision(6) << snapshot.psnr << ",\n";
+            ofs << "          \"ssim\": " << std::setprecision(6) << snapshot.ssim << ",\n";
+            ofs << "          \"lpips\": ";
+            if (snapshot.has_lpips)
+            {
+                ofs << std::setprecision(6) << snapshot.lpips << "\n";
+            }
+            else
+            {
+                ofs << "null\n";
+            }
+            ofs << "        }";
+            if (snapshot_index + 1 < frame_record.snapshots.size())
+            {
+                ofs << ",";
+            }
+            ofs << "\n";
+        }
+        ofs << "      ]\n";
+        ofs << "    }";
+        if (frame_index + 1 < g_snapshot_store.frame_order.size())
+        {
+            ofs << ",";
+        }
+        ofs << "\n";
+    }
+    ofs << "  ]\n";
+    ofs << "}\n";
+}
+
+void saveSnapshotArtifacts(const std::string& result_path,
+                           const std::shared_ptr<Camera>& camera,
+                           const torch::Tensor& rendered_image,
+                           const torch::Tensor& gt_image,
+                           const std::shared_ptr<torch::jit::script::Module>& lpips_model,
+                           uint64_t optimization_count)
+{
+    torch::NoGradGuard no_grad;
+    const std::string frame_name = fs::path(camera->image_name_).stem().string();
+    fs::path snapshots_root = fs::path(result_path) / "optimization_snapshots";
+    fs::path frame_root = snapshots_root / frame_name;
+    fs::create_directories(frame_root);
+
+    auto clamped_rendered = rendered_image.clamp(0, 1);
+    auto clamped_gt = gt_image.clamp(0, 1);
+
+    fs::path gt_path = frame_root / "gt.png";
+    if (!fs::exists(gt_path))
+    {
+        saveTensorImage(clamped_gt, gt_path);
+    }
+
+    SnapshotMetrics metrics = computeSnapshotMetrics(clamped_rendered, clamped_gt, lpips_model);
+    std::string snapshot_name = makeSnapshotLabel(optimization_count);
+    fs::path render_path = frame_root / ("render_" + snapshot_name + ".png");
+    saveTensorImage(clamped_rendered, render_path);
+
+    FrameSnapshotRecord& frame_record = getOrCreateSnapshotFrameRecord(frame_name, (frame_name + "/gt.png"));
+    SnapshotRecord snapshot_record;
+    snapshot_record.snapshot_name = snapshot_name;
+    snapshot_record.optimization_count = optimization_count;
+    snapshot_record.render_image = (frame_name + "/" + render_path.filename().string());
+    snapshot_record.psnr = metrics.psnr;
+    snapshot_record.ssim = metrics.ssim;
+    snapshot_record.lpips = metrics.lpips;
+    snapshot_record.has_lpips = std::isfinite(metrics.lpips);
+    frame_record.snapshots.push_back(snapshot_record);
+
+    writeSnapshotMetricsJson(snapshots_root / "metrics.json");
+}
+
+}  // namespace
 
 struct PixelPosition 
 {
@@ -251,6 +478,8 @@ GaussianModel::GaussianModel(const Params& prm)
     compute_cov3D_python_ = prm.compute_cov3D_python;
     lambda_erank_ = prm.lambda_erank;
     scaling_scale_ = prm.scaling_scale;
+    optimization_snapshot_interval_ = prm.optimization_snapshot_interval;
+    optimization_max_iters_ = prm.optimization_max_iters;
 
     position_lr_ = prm.position_lr;
     feature_lr_ = prm.feature_lr;
@@ -835,12 +1064,15 @@ void decayOptList(int max_iters, const int train_camera_num,
     }
 }
 
-double optimize(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianModel>& pc)
+double optimize(const std::shared_ptr<Dataset>& dataset,
+                std::shared_ptr<GaussianModel>& pc,
+                const std::string& result_path,
+                const std::string& lpips_path)
 {
     pc->t_start_ = std::chrono::steady_clock::now();
     int updated_num = 0;
     std::vector<int> opt_list;
-    int max_iters = 100;
+    int max_iters = pc->optimization_max_iters_;
 
     int train_camera_num = dataset->train_cameras_.size();
     std::vector<int> all_list(train_camera_num);
@@ -870,6 +1102,21 @@ double optimize(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<Gaussia
     torch::cuda::synchronize();
     pc->t_end_ = std::chrono::steady_clock::now();
     pc->t_tocuda_ += std::chrono::duration_cast<std::chrono::duration<double>>(pc->t_end_ - pc->t_start_).count();
+
+    std::shared_ptr<torch::jit::script::Module> m_lpips;
+    try
+    {
+        if (!lpips_path.empty())
+        {
+            m_lpips = std::make_shared<torch::jit::script::Module>(torch::jit::load(lpips_path + "/lpips_alex.pt"));
+            m_lpips->to(torch::kCUDA);
+        }
+    }
+    catch (const c10::Error& e)
+    {
+        std::cerr << "lpips model loading failed for optimization snapshots: " << e.what() << std::endl;
+    }
+
     for (int idx : opt_list)
     {
         pc->t_start_ = std::chrono::steady_clock::now();
@@ -883,6 +1130,12 @@ double optimize(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<Gaussia
         auto render_pkg = render(viewpoint_cam, pc, bg, pc->apply_exposure_);
         auto rendered_image = std::get<0>(render_pkg);
         auto rendered_depth = std::get<1>(render_pkg);
+
+        if (viewpoint_cam->optimization_count_ == 0)
+        {
+            saveSnapshotArtifacts(result_path, viewpoint_cam, rendered_image, gt_image, m_lpips, 0);
+        }
+
         auto mask = (gt_depth > 0) & (rendered_depth > 0);
         auto Ll1 = loss_utils::l1_loss(rendered_image, gt_image);
         auto Ll1_depth = torch::abs(rendered_depth.masked_select(mask) - gt_depth.masked_select(mask)).mean();
@@ -918,6 +1171,21 @@ double optimize(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<Gaussia
         torch::cuda::synchronize();
         pc->t_end_ = std::chrono::steady_clock::now();
         pc->t_step_ += std::chrono::duration_cast<std::chrono::duration<double>>(pc->t_end_ - pc->t_start_).count();
+
+        viewpoint_cam->optimization_count_ += 1;
+        if (pc->optimization_snapshot_interval_ > 0 &&
+            viewpoint_cam->optimization_count_ % static_cast<uint64_t>(pc->optimization_snapshot_interval_) == 0)
+        {
+            torch::NoGradGuard no_grad;
+            auto snapshot_render_pkg = render(viewpoint_cam, pc, bg, pc->apply_exposure_);
+            auto snapshot_rendered_image = std::get<0>(snapshot_render_pkg);
+            saveSnapshotArtifacts(result_path,
+                                  viewpoint_cam,
+                                  snapshot_rendered_image,
+                                  gt_image,
+                                  m_lpips,
+                                  viewpoint_cam->optimization_count_);
+        }
     }
 
     return updated_num / opt_list.size();

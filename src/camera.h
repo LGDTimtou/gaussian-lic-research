@@ -111,6 +111,7 @@ public:
 
 public:
     std::string image_name_;
+    uint64_t optimization_count_ = 0;
 
     int image_width_;              
     int image_height_;
