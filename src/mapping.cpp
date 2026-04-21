@@ -56,6 +56,7 @@ std::string joinPath(const std::string& a, const std::string& b)
 void writeRunInfoJson(const std::string& json_path,
                       const std::string& result_root,
                       const std::string& run_folder,
+                      const std::string& run_folder_name,
                       const Params& prm,
                       double total_mapping_time,
                       double total_adding_time,
@@ -74,7 +75,8 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "{\n";
     ofs << "  \"paths\": {\n";
     ofs << "    \"result_root\": \"" << result_root << "\",\n";
-    ofs << "    \"run_folder\": \"" << run_folder << "\"\n";
+    ofs << "    \"run_folder\": \"" << run_folder << "\",\n";
+    ofs << "    \"run_folder_name\": \"" << run_folder_name << "\"\n";
     ofs << "  },\n";
     ofs << "  \"parameters\": {\n";
     ofs << "    \"depth_completion\": " << (prm.depth_completion ? "true" : "false") << ",\n";
@@ -82,11 +84,17 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"max_depth\": " << std::setprecision(6) << prm.max_depth << ",\n";
     ofs << "    \"select_every_k_frame\": " << prm.select_every_k_frame << ",\n";
     ofs << "    \"max_keyframes_handled\": " << prm.max_keyframes_handled << ",\n";
+    ofs << "    \"rgb_edge_canny_low\": " << std::setprecision(6) << prm.rgb_edge_canny_low << ",\n";
+    ofs << "    \"rgb_edge_canny_high\": " << std::setprecision(6) << prm.rgb_edge_canny_high << ",\n";
+    ofs << "    \"tree_max_leaves\": " << prm.tree_max_leaves << ",\n";
+    ofs << "    \"coverage_alpha_threshold\": " << std::setprecision(6) << prm.coverage_alpha_threshold << ",\n";
     ofs << "    \"initial_opacity\": " << std::setprecision(6) << prm.initial_opacity << ",\n";
     ofs << "    \"splat_scale_multiplier\": " << std::setprecision(6) << prm.splat_scale_multiplier << ",\n";
     ofs << "    \"scaling_lr\": " << std::setprecision(6) << prm.scaling_lr << ",\n";
     ofs << "    \"optimize_depth\": " << (prm.optimize_depth ? "true" : "false") << ",\n";
     ofs << "    \"enable_optimization\": " << (prm.enable_optimization ? "true" : "false") << ",\n";
+    ofs << "    \"optimization_max_iters\": " << prm.optimization_max_iters << ",\n";
+    ofs << "    \"optimization_snapshot_interval\": " << prm.optimization_snapshot_interval << ",\n";
     ofs << "    \"lambda_depth\": " << std::setprecision(6) << prm.lambda_depth << "\n";
     ofs << "  },\n";
     ofs << "  \"timings_seconds\": {\n";
@@ -306,6 +314,14 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
 
     const std::string timestamp = makeTimestampString();
     std::string run_folder_name = timestamp;
+    run_folder_name += "_sel-" + std::to_string(prm.select_every_k_frame);
+    run_folder_name += "_rgb-" + std::to_string(static_cast<int>(prm.rgb_edge_canny_low)) + "-" + std::to_string(static_cast<int>(prm.rgb_edge_canny_high));
+    run_folder_name += "_leaves-" + std::to_string(prm.tree_max_leaves);
+    {
+        std::ostringstream coverage_ss;
+        coverage_ss << std::fixed << std::setprecision(2) << prm.coverage_alpha_threshold;
+        run_folder_name += "_cov-" + coverage_ss.str();
+    }
     if (!prm.enable_optimization)
     {
         run_folder_name += "_opt-off";
@@ -328,6 +344,12 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
                                (fs::path(run_folder) / fs::path("tree_output") / fs::path("depth")).string(),
                                (fs::path(run_folder) / fs::path("tree_output") / fs::path("combined")).string());
     dataset->setCoverageOutputDir((fs::path(run_folder) / fs::path("coverage")).string());
+    const std::string intermediate_optimization_dir =
+        (fs::path(run_folder) / fs::path("intermediate_optimization")).string();
+    if (prm.optimization_snapshot_interval > 0)
+    {
+        fs::create_directories(intermediate_optimization_dir);
+    }
 
     std::chrono::steady_clock::time_point t_start, t_end;
     double total_mapping_time = 0;
@@ -434,7 +456,10 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
         if (prm.enable_optimization)
         {
             t_start = std::chrono::steady_clock::now();
-            double updated_num = optimize(dataset, gaussians);
+            double updated_num = optimize(dataset,
+                                          gaussians,
+                                          intermediate_optimization_dir,
+                                          lpips_path);
             torch::cuda::synchronize();
             t_end = std::chrono::steady_clock::now();
             total_mapping_time += std::chrono::duration_cast<std::chrono::duration<double>>(t_end - t_start).count();
@@ -477,6 +502,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     writeRunInfoJson(run_info_json_path,
                      result_root,
                      run_folder,
+                     run_folder_name,
                      prm,
                      total_mapping_time,
                      total_adding_time,

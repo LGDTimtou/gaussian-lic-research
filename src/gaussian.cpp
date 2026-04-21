@@ -40,6 +40,152 @@
 
 namespace fs = std::filesystem;
 
+namespace {
+
+struct LpipsCache
+{
+    bool attempted = false;
+    bool ready = false;
+    std::string root_path;
+    torch::jit::script::Module module;
+};
+
+LpipsCache& getLpipsCache()
+{
+    static LpipsCache cache;
+    return cache;
+}
+
+bool ensureLpipsLoaded(const std::string& lpips_path)
+{
+    if (lpips_path.empty())
+    {
+        return false;
+    }
+
+    LpipsCache& cache = getLpipsCache();
+    if (cache.root_path == lpips_path)
+    {
+        return cache.ready;
+    }
+
+    cache.attempted = true;
+    cache.ready = false;
+    cache.root_path = lpips_path;
+    try
+    {
+        cache.module = torch::jit::load(lpips_path + "/lpips_alex.pt");
+        cache.module.to(torch::kCUDA);
+        cache.module.eval();
+        cache.ready = true;
+    }
+    catch (const c10::Error& e)
+    {
+        std::cerr << "lpips model loading failed: " << e.what() << std::endl;
+        cache.ready = false;
+    }
+
+    return cache.ready;
+}
+
+double computeLpips(const torch::Tensor& rendered_image,
+                    const torch::Tensor& gt_image,
+                    const std::string& lpips_path)
+{
+    if (!ensureLpipsLoaded(lpips_path))
+    {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    LpipsCache& cache = getLpipsCache();
+    std::vector<torch::jit::IValue> inputs;
+    inputs.push_back(rendered_image.unsqueeze(0));
+    inputs.push_back(gt_image.unsqueeze(0));
+    return cache.module.forward(inputs).toTensor().item<double>();
+}
+
+std::string removeExtension(const std::string& filename)
+{
+    size_t ext_pos = filename.find_last_of('.');
+    if (ext_pos == std::string::npos)
+    {
+        return filename;
+    }
+    return filename.substr(0, ext_pos);
+}
+
+void saveIntermediateSnapshot(const std::string& intermediate_output_root,
+                              const std::shared_ptr<Camera>& viewpoint_cam,
+                              const torch::Tensor& rendered_image,
+                              const torch::Tensor& gt_image,
+                              int frame_optimization_count,
+                              const std::string& snapshot_type,
+                              double psnr,
+                              double ssim,
+                              double lpips)
+{
+    if (intermediate_output_root.empty())
+    {
+        return;
+    }
+
+    const std::string frame_name = removeExtension(viewpoint_cam->image_name_);
+    const fs::path frame_dir = fs::path(intermediate_output_root) / fs::path(frame_name);
+    fs::create_directories(frame_dir);
+
+    const int H = rendered_image.size(1);
+    const int W = rendered_image.size(2);
+
+    torch::Tensor render_cpu = rendered_image.to(torch::kCPU).permute({1, 2, 0}).contiguous();
+    render_cpu = render_cpu.mul(255).clamp(0, 255).to(torch::kU8);
+    cv::Mat render_img(H, W, CV_8UC3, render_cpu.data_ptr<uint8_t>());
+    cv::cvtColor(render_img, render_img, cv::COLOR_RGB2BGR);
+
+    std::ostringstream render_name_ss;
+    render_name_ss << "optcount_" << std::setw(6) << std::setfill('0') << frame_optimization_count
+                   << "_" << snapshot_type << ".png";
+    const std::string render_name = render_name_ss.str();
+    cv::imwrite((frame_dir / fs::path(render_name)).string(), render_img);
+
+    const fs::path gt_path = frame_dir / fs::path("gt.png");
+    if (!fs::exists(gt_path))
+    {
+        torch::Tensor gt_cpu = gt_image.to(torch::kCPU).permute({1, 2, 0}).contiguous();
+        gt_cpu = gt_cpu.mul(255).clamp(0, 255).to(torch::kU8);
+        cv::Mat gt_img(H, W, CV_8UC3, gt_cpu.data_ptr<uint8_t>());
+        cv::cvtColor(gt_img, gt_img, cv::COLOR_RGB2BGR);
+        cv::imwrite(gt_path.string(), gt_img);
+    }
+
+    const fs::path metrics_path = frame_dir / fs::path("metrics.csv");
+    const bool write_header = !fs::exists(metrics_path);
+    std::ofstream metrics_file(metrics_path, std::ios::app);
+    if (!metrics_file.is_open())
+    {
+        std::cerr << "Failed to open intermediate metrics output path: " << metrics_path << std::endl;
+        return;
+    }
+    if (write_header)
+    {
+        metrics_file << "frame_optimization_count,snapshot_type,render_file,psnr,ssim,lpips\n";
+    }
+    metrics_file << frame_optimization_count << ","
+                 << snapshot_type << ","
+                 << render_name << ","
+                 << std::fixed << std::setprecision(6) << psnr << ","
+                 << std::fixed << std::setprecision(6) << ssim << ",";
+    if (std::isnan(lpips))
+    {
+        metrics_file << "nan\n";
+    }
+    else
+    {
+        metrics_file << std::fixed << std::setprecision(6) << lpips << "\n";
+    }
+}
+
+}  // namespace
+
 struct PixelPosition 
 {
     int u, v;
@@ -635,6 +781,8 @@ GaussianModel::GaussianModel(const Params& prm)
     optimize_depth_ = prm.optimize_depth;
     lambda_depth_ = prm.lambda_depth;
     iteration_decay_ = prm.iteration_decay;
+    optimization_max_iters_ = prm.optimization_max_iters;
+    optimization_snapshot_interval_ = prm.optimization_snapshot_interval;
 
     apply_exposure_ = prm.apply_exposure;
     exposure_lr_ = prm.exposure_lr;
@@ -1283,12 +1431,15 @@ void decayOptList(int max_iters, const int train_camera_num,
     }
 }
 
-double optimize(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianModel>& pc)
+double optimize(const std::shared_ptr<Dataset>& dataset,
+                std::shared_ptr<GaussianModel>& pc,
+                const std::string& intermediate_output_root,
+                const std::string& lpips_path)
 {
     pc->t_start_ = std::chrono::steady_clock::now();
     int updated_num = 0;
     std::vector<int> opt_list;
-    int max_iters = 100;
+    int max_iters = std::max(1, pc->optimization_max_iters_);
 
     int train_camera_num = dataset->train_cameras_.size();
     std::vector<int> all_list(train_camera_num);
@@ -1322,6 +1473,7 @@ double optimize(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<Gaussia
     {
         pc->t_start_ = std::chrono::steady_clock::now();
         const std::shared_ptr<Camera>& viewpoint_cam = dataset->train_cameras_[idx];
+        int& frame_optimization_count = pc->frame_optimization_counts_[viewpoint_cam->image_name_];
         auto gt_image = viewpoint_cam->original_image_.to(torch::kCUDA, /*non_blocking=*/true);
         auto gt_depth = viewpoint_cam->original_depth_.to(torch::kCUDA, /*non_blocking=*/true);
         torch::cuda::synchronize();
@@ -1342,6 +1494,26 @@ double optimize(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<Gaussia
         ssim_value = loss_utils::fused_ssim(rendered_image_unsq, gt_image_unsq);
         auto loss = (1.0 - lambda_dssim) * Ll1 + lambda_dssim * (1.0 - ssim_value);
         if (pc->optimize_depth_) loss += lambda_depth * Ll1_depth;
+
+        if (pc->optimization_snapshot_interval_ > 0 && frame_optimization_count == 0)
+        {
+            torch::NoGradGuard no_grad;
+            auto rendered_image_snapshot = rendered_image.detach().clamp(0, 1);
+            auto gt_image_snapshot = gt_image.detach().clamp(0, 1);
+            double psnr = loss_utils::psnr(rendered_image_snapshot, gt_image_snapshot).mean().item<double>();
+            double ssim = loss_utils::ssim(rendered_image_snapshot, gt_image_snapshot).item<double>();
+            double lpips = computeLpips(rendered_image_snapshot, gt_image_snapshot, lpips_path);
+            saveIntermediateSnapshot(intermediate_output_root,
+                                     viewpoint_cam,
+                                     rendered_image_snapshot,
+                                     gt_image_snapshot,
+                                     frame_optimization_count,
+                                     "before_first_optimization",
+                                     psnr,
+                                     ssim,
+                                     lpips);
+        }
+
         torch::cuda::synchronize();
         pc->t_end_ = std::chrono::steady_clock::now();
         pc->t_forward_ += std::chrono::duration_cast<std::chrono::duration<double>>(pc->t_end_ - pc->t_start_).count();
@@ -1366,6 +1538,35 @@ double optimize(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<Gaussia
         torch::cuda::synchronize();
         pc->t_end_ = std::chrono::steady_clock::now();
         pc->t_step_ += std::chrono::duration_cast<std::chrono::duration<double>>(pc->t_end_ - pc->t_start_).count();
+
+        frame_optimization_count += 1;
+
+        if (pc->optimization_snapshot_interval_ > 0 &&
+            frame_optimization_count % pc->optimization_snapshot_interval_ == 0)
+        {
+            torch::NoGradGuard no_grad;
+            auto snapshot_pkg = render(viewpoint_cam, pc, bg, pc->apply_exposure_);
+            auto rendered_image_snapshot = std::get<0>(snapshot_pkg).clamp(0, 1);
+            auto gt_image_snapshot = gt_image.detach().clamp(0, 1);
+
+            double psnr = loss_utils::psnr(rendered_image_snapshot, gt_image_snapshot).mean().item<double>();
+            double ssim = loss_utils::ssim(rendered_image_snapshot, gt_image_snapshot).item<double>();
+            double lpips = computeLpips(rendered_image_snapshot, gt_image_snapshot, lpips_path);
+
+            std::ostringstream snapshot_type_ss;
+            snapshot_type_ss << "after_" << std::setw(6) << std::setfill('0') << frame_optimization_count
+                             << "_optimizations";
+
+            saveIntermediateSnapshot(intermediate_output_root,
+                                     viewpoint_cam,
+                                     rendered_image_snapshot,
+                                     gt_image_snapshot,
+                                     frame_optimization_count,
+                                     snapshot_type_ss.str(),
+                                     psnr,
+                                     ssim,
+                                     lpips);
+        }
     }
 
     return updated_num / opt_list.size();

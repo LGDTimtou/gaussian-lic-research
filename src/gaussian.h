@@ -269,6 +269,9 @@ public:
     bool optimize_depth_;
     double lambda_depth_;
     bool iteration_decay_;
+    int optimization_max_iters_;
+    int optimization_snapshot_interval_;
+    std::unordered_map<std::string, int> frame_optimization_counts_;
 
     bool apply_exposure_;
     double exposure_lr_;
@@ -316,7 +319,10 @@ public:
 };
 
 void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianModel>& pc);
-double optimize(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianModel>& pc);
+double optimize(const std::shared_ptr<Dataset>& dataset,
+                std::shared_ptr<GaussianModel>& pc,
+                const std::string& intermediate_output_root,
+                const std::string& lpips_path);
 EvalMetrics evaluateVisualQuality(const std::shared_ptr<Dataset>& dataset,
                                   std::shared_ptr<GaussianModel>& pc,
                                   const std::string& result_path,

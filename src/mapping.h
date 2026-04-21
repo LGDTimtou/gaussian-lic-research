@@ -102,6 +102,8 @@ public:
         lambda_depth = node["lambda_depth"].as<double>();
         iteration_decay = node["iteration_decay"].as<bool>();
         enable_optimization = node["enable_optimization"] ? node["enable_optimization"].as<bool>() : true;
+        optimization_max_iters = node["optimization_max_iters"] ? node["optimization_max_iters"].as<int>() : 100;
+        optimization_snapshot_interval = node["optimization_snapshot_interval"] ? node["optimization_snapshot_interval"].as<int>() : 0;
 
         apply_exposure = node["apply_exposure"].as<bool>();
         exposure_lr = node["exposure_lr"].as<double>();
@@ -153,6 +155,8 @@ public:
     double lambda_depth;
     bool iteration_decay;
     bool enable_optimization;
+    int optimization_max_iters;
+    int optimization_snapshot_interval;
 
     bool apply_exposure;
     double exposure_lr;

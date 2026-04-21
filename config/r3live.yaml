@@ -37,6 +37,8 @@ lambda_dssim: 0.2
 optimize_depth: true
 lambda_depth: 0.005
 iteration_decay: true
+optimization_max_iters: 100
+optimization_snapshot_interval: 10  # save render/metrics every N optimization iterations; set 0 to disable
 
 enable_optimization: true
 
