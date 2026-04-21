@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <cstring>
 #include <torch/script.h>
 #include <memory>
 
@@ -43,8 +44,25 @@ struct PixelPosition
     int u, v;
 };
 
+bool isRectFullyCovered(const cv::Rect& rect, const cv::Mat& covered_mask)
+{
+    if (covered_mask.empty())
+    {
+        return false;
+    }
+    cv::Rect image_rect(0, 0, covered_mask.cols, covered_mask.rows);
+    cv::Rect clipped = rect & image_rect;
+    if (clipped.width <= 0 || clipped.height <= 0)
+    {
+        return false;
+    }
+    const int covered_pixels = cv::countNonZero(covered_mask(clipped));
+    return covered_pixels == clipped.area();
+}
+
 std::vector<cv::Rect> buildQuadtreeLeavesLevelwise(const cv::Mat& edge_map,
-                                                   int max_leaves)
+                                                   int max_leaves,
+                                                   const cv::Mat& covered_mask)
 {
     std::vector<cv::Rect> final_leaves;
     if (edge_map.empty() || edge_map.rows <= 0 || edge_map.cols <= 0)
@@ -75,6 +93,12 @@ std::vector<cv::Rect> buildQuadtreeLeavesLevelwise(const cv::Mat& edge_map,
 
             // Keep at least a 2-pixel interior, i.e. minimum outer size 4x4.
             if (rect.width < 4 || rect.height < 4)
+            {
+                final_leaves.push_back(rect);
+                continue;
+            }
+
+            if (isRectFullyCovered(rect, covered_mask))
             {
                 final_leaves.push_back(rect);
                 continue;
@@ -138,10 +162,11 @@ cv::Mat renderQuadtreeOverlay(const cv::Mat& rgb_u8,
                               const cv::Mat& edge_map,
                               const cv::Scalar& box_color,
                               int max_leaves,
+                              const cv::Mat& covered_mask,
                               int& leaf_count)
 {
     cv::Mat overlay = rgb_u8.clone();
-    std::vector<cv::Rect> leaves = buildQuadtreeLeavesLevelwise(edge_map, max_leaves);
+    std::vector<cv::Rect> leaves = buildQuadtreeLeavesLevelwise(edge_map, max_leaves, covered_mask);
     leaf_count = static_cast<int>(leaves.size());
 
     cv::Mat boundary_mask = cv::Mat::zeros(edge_map.rows, edge_map.cols, CV_8U);
@@ -315,6 +340,11 @@ void Dataset::addFrame(Frame& cur_frame)
         }
 
         cv::Mat quadtree_edge_map;
+        cv::Mat coverage_mask_for_quadtree;
+        if (!current_coverage_mask_.empty())
+        {
+            current_coverage_mask_.copyTo(coverage_mask_for_quadtree);
+        }
         if (!rgb_edges.empty() && !depth_edges.empty())
         {
             cv::bitwise_or(rgb_edges, depth_edges, quadtree_edge_map);
@@ -329,9 +359,16 @@ void Dataset::addFrame(Frame& cur_frame)
         }
 
         const cv::Mat& depth_reference = !depth_for_edges.empty() ? depth_for_edges : depth_map;
-        std::vector<cv::Rect> quadtree_leaves = buildQuadtreeLeavesLevelwise(quadtree_edge_map, tree_max_leaves_);
+        std::vector<cv::Rect> quadtree_leaves = buildQuadtreeLeavesLevelwise(quadtree_edge_map,
+                                                                              tree_max_leaves_,
+                                                                              coverage_mask_for_quadtree);
         for (const auto& leaf : quadtree_leaves)
         {
+            if (isRectFullyCovered(leaf, coverage_mask_for_quadtree))
+            {
+                continue;
+            }
+
             int u = leaf.x + leaf.width / 2;
             int v = leaf.y + leaf.height / 2;
             u = std::clamp(u, 0, width - 1);
@@ -377,6 +414,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                                  combined_edges,
                                                                  cv::Scalar(255, 255, 0),
                                                                  tree_max_leaves_,
+                                                                 coverage_mask_for_quadtree,
                                                                  combined_leaf_count);
                 const std::string combined_tree_path = (fs::path(combined_tree_output_dir_) /
                                                         fs::path("tree_combined_" + frame_id + "_leaves-" + std::to_string(combined_leaf_count) + ".png")).string();
@@ -391,6 +429,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                         rgb_edges,
                                                         cv::Scalar(0, 0, 255),
                                                         tree_max_leaves_,
+                                                        coverage_mask_for_quadtree,
                                                         rgb_leaf_count);
             const std::string rgb_tree_path = (fs::path(rgb_tree_output_dir_) /
                                                fs::path("tree_rgb_" + frame_id + "_leaves-" + std::to_string(rgb_leaf_count) + ".png")).string();
@@ -404,6 +443,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                           depth_edges,
                                                           cv::Scalar(0, 255, 0),
                                                           tree_max_leaves_,
+                                                          coverage_mask_for_quadtree,
                                                           depth_leaf_count);
             const std::string depth_tree_path = (fs::path(depth_tree_output_dir_) /
                                                  fs::path("tree_depth_" + frame_id + "_leaves-" + std::to_string(depth_leaf_count) + ".png")).string();
@@ -443,6 +483,7 @@ void Dataset::addFrame(Frame& cur_frame)
     }
 
     all_frame_num_ += 1;
+    clearCurrentCoverageMask();
 }
 
 GaussianModel::GaussianModel(const Params& prm)
@@ -470,6 +511,7 @@ GaussianModel::GaussianModel(const Params& prm)
     exposure_lr_ = prm.exposure_lr;
     skybox_points_num_ = prm.skybox_points_num;
     skybox_radius_ = prm.skybox_radius;
+    coverage_alpha_threshold_ = prm.coverage_alpha_threshold;
 
     auto device_type = torch::kCUDA;
     GAUSSIAN_MODEL_INIT_TENSORS(device_type)
@@ -896,8 +938,9 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
 
     if (!dataset->coverage_output_dir_.empty())
     {
+        const float alpha_threshold = static_cast<float>(pc->coverage_alpha_threshold_);
         const auto covered_mask_tensor = rendered_alpha
-            .gt(1e-4f)
+            .gt(alpha_threshold)
             .to(torch::kUInt8)
             .mul(255)
             .contiguous()

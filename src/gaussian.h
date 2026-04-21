@@ -140,6 +140,19 @@ public:
             std::filesystem::create_directories(coverage_output_dir_);
         }
     }
+    void setCurrentCoverageMask(const cv::Mat& covered_mask)
+    {
+        if (covered_mask.empty())
+        {
+            current_coverage_mask_.release();
+            return;
+        }
+        covered_mask.copyTo(current_coverage_mask_);
+    }
+    void clearCurrentCoverageMask()
+    {
+        current_coverage_mask_.release();
+    }
 
 public:
     double fx_;
@@ -184,6 +197,7 @@ public:
     std::string depth_tree_output_dir_;
     std::string combined_tree_output_dir_;
     std::string coverage_output_dir_;
+    cv::Mat current_coverage_mask_;
 };
 
 
@@ -258,6 +272,7 @@ public:
     double exposure_lr_;
     int skybox_points_num_;
     int skybox_radius_;
+    double coverage_alpha_threshold_;
 
 
     torch::Tensor xyz_;

@@ -29,6 +29,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <cstring>
 #include <termios.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -111,6 +112,58 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"novel_lpips\": " << std::setprecision(6) << eval_metrics.novel_lpips << "\n";
     ofs << "  }\n";
     ofs << "}\n";
+}
+
+bool buildCoveredMaskForFrame(const Frame& cur_frame,
+                              const Params& prm,
+                              const std::shared_ptr<GaussianModel>& gaussians,
+                              cv::Mat& covered_mask)
+{
+    if (!gaussians || !gaussians->is_init_)
+    {
+        return false;
+    }
+    if (!cur_frame.image_msg || !cur_frame.pose_msg)
+    {
+        return false;
+    }
+
+    const int width = static_cast<int>(cur_frame.image_msg->width);
+    const int height = static_cast<int>(cur_frame.image_msg->height);
+    if (width <= 0 || height <= 0)
+    {
+        return false;
+    }
+
+    Eigen::Quaterniond q_wc;
+    Eigen::Vector3d t_wc;
+    tf::quaternionMsgToEigen(cur_frame.pose_msg->pose.orientation, q_wc);
+    tf::pointMsgToEigen(cur_frame.pose_msg->pose.position, t_wc);
+
+    std::shared_ptr<Camera> viewpoint_cam = std::make_shared<Camera>();
+    viewpoint_cam->setIntrinsic(width, height, prm.fx, prm.fy, prm.cx, prm.cy);
+    viewpoint_cam->setPose(q_wc.toRotationMatrix(), t_wc);
+
+    torch::NoGradGuard no_grad;
+    torch::Tensor bg;
+    if (gaussians->white_background_) bg = torch::ones({3}, torch::kFloat32).cuda();
+    else bg = torch::zeros({3}, torch::kFloat32).cuda();
+
+    auto render_pkg = render(viewpoint_cam, gaussians, bg, gaussians->apply_exposure_, true);
+    auto rendered_alpha = 1 - std::get<2>(render_pkg).squeeze(0);
+
+    const auto covered_mask_tensor = rendered_alpha
+        .gt(static_cast<float>(prm.coverage_alpha_threshold))
+        .to(torch::kUInt8)
+        .mul(255)
+        .contiguous()
+        .to(torch::kCPU);
+
+    covered_mask = cv::Mat(height, width, CV_8U);
+    std::memcpy(covered_mask.data,
+                covered_mask_tensor.data_ptr<uint8_t>(),
+                static_cast<size_t>(height * width));
+    return true;
 }
 
 }  // namespace
@@ -291,6 +344,24 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
         if (!align_flag) continue;
         
         /// [2] add every frame
+        const bool keyframe_candidate = ((dataset->all_frame_num_ + 1) % dataset->select_every_k_frame_ == 0);
+        if (keyframe_candidate && gaussians->is_init_)
+        {
+            cv::Mat covered_mask;
+            if (buildCoveredMaskForFrame(cur_frame, prm, gaussians, covered_mask))
+            {
+                dataset->setCurrentCoverageMask(covered_mask);
+            }
+            else
+            {
+                dataset->clearCurrentCoverageMask();
+            }
+        }
+        else
+        {
+            dataset->clearCurrentCoverageMask();
+        }
+
         t_start = std::chrono::steady_clock::now();
         dataset->addFrame(cur_frame);
         torch::cuda::synchronize();
