@@ -316,6 +316,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     std::string run_folder_name = timestamp;
     run_folder_name += "_sel-" + std::to_string(prm.select_every_k_frame);
     run_folder_name += "_rgb-" + std::to_string(static_cast<int>(prm.rgb_edge_canny_low)) + "-" + std::to_string(static_cast<int>(prm.rgb_edge_canny_high));
+    run_folder_name += "_tree-" + prm.tree_type;
     run_folder_name += "_leaves-" + std::to_string(prm.tree_max_leaves);
     {
         std::ostringstream coverage_ss;
@@ -512,6 +513,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     std::cout << "        [Run Info JSON] " << run_info_json_path << std::endl;
 
     std::cout << "\n\n😋 Gaussian-LIC Done!\n\n\n";
+    ros::shutdown();
 }
 
 int main(int argc, char** argv)

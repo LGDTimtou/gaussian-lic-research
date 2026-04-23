@@ -51,11 +51,6 @@ catkin_package(
 #  DEPENDS system_lib
 )
 
-catkin_install_python(PROGRAMS
-  scripts/compare_lidar_depth_clouds.py
-  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-)
-
 include_directories(
 # include
   src
