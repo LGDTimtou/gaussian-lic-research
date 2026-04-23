@@ -8,28 +8,39 @@ import yaml
 import argparse
 
 
-CONFIG_PATH = Path.home() / "catkin_gaussian_loam/src/Gaussian-LIC/config/r3live.yaml"
+LOAM_WORKSPACE = Path.home() / "catkin_gaussian_loam"
+ORIG_WORKSPACE = Path.home() / "catkin_gaussian_orig"
 
-# Edit this grid to test parameter sweeps.
+CONFIG_PATHS = {
+    "loam": LOAM_WORKSPACE / "src/Gaussian-LIC/config/r3live.yaml",
+    "orig": ORIG_WORKSPACE / "src/gaussian-lic-research/config/r3live.yaml",
+}
+
+# Edit these grids to test parameter sweeps for each workspace.
 # Each key must exist in r3live.yaml and each value must be a list.
-PARAM_GRID = {
+PARAM_GRID_LOAM = {
     "initial_opacity": [0.5, 0.7, 1.0],
     "tree_max_leaves": [1000, 2500, 5000, 10000, 20000],
     "tree_type": ["quadtree", "kdtree"],
     "coverage_alpha_threshold": [0.5, 0.7, 0.9],
 }
 
-# Coupled parameters: values inside one option stay linked together.
-# Example: keep x and y paired while still combining with PARAM_GRID.
-COUPLED_PARAM_GROUPS = {
-    "rgb_edge_pair": [
-        {"rgb_edge_canny_low": 30, "rgb_edge_canny_high": 90},
-        {"rgb_edge_canny_low": 50, "rgb_edge_canny_high": 150},
-        {"rgb_edge_canny_low": 100, "rgb_edge_canny_high": 300},
-    ],
+PARAM_GRID_ORIG = {
+    "downsample_rate": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+
 }
 
-GAUSSIAN_START_CMD = "source ~/catkin_gaussian_loam/devel/setup.zsh; exec roslaunch gaussian_lic r3live.launch"
+# Coupled parameters: values inside one option stay linked together.
+# Example: keep x and y paired while still combining with the base param grid.
+COUPLED_PARAM_GROUPS = {
+    
+}
+
+GAUSSIAN_START_CMDS = {
+    "loam": "source ~/catkin_gaussian_loam/devel/setup.zsh; exec roslaunch gaussian_lic r3live.launch",
+    "orig": "source ~/catkin_gaussian_orig/devel/setup.zsh; exec roslaunch gaussian_lic r3live.launch",
+}
+
 COCOLIC_START_CMD = (
     "source ~/catkin_coco/devel/setup.zsh; "
     "roslaunch cocolic odometry.launch config_path:=config/ct_odometry_r3live.yaml"
@@ -119,11 +130,11 @@ def write_config(config, path):
         yaml.safe_dump(config, f, sort_keys=False)
 
 
-def run_single_combo(combo, run_idx, total_runs):
-    print(f"\n=== Run {run_idx}/{total_runs} | params: {combo} ===")
-    print("--- Starting Session 1: Gaussian LOAM ---")
+def run_single_combo(combo, run_idx, total_runs, start_cmd, mode):
+    print(f"\n=== Run {run_idx}/{total_runs} [{mode.upper()}] | params: {combo} ===")
+    print(f"--- Starting Session 1: Gaussian {mode.upper()} ---")
     process1 = subprocess.Popen(
-        GAUSSIAN_START_CMD,
+        start_cmd,
         executable="/bin/zsh",
         shell=True,
         preexec_fn=os.setsid,
@@ -146,55 +157,68 @@ def run_single_combo(combo, run_idx, total_runs):
         gaussian_rc = process1.wait()
     except KeyboardInterrupt:
         print("--- Interrupted. Stopping both sessions... ---")
-        stop_process_group(process1, "Gaussian LOAM")
+        stop_process_group(process1, f"Gaussian {mode.upper()}")
         stop_process_group(process2, "COCOLIC")
         raise
     finally:
         stop_process_group(process2, "COCOLIC")
 
     if gaussian_rc != 0:
-        print(f"--- Gaussian LOAM ended with exit code {gaussian_rc}. ---")
+        print(f"--- Gaussian {mode.upper()} ended with exit code {gaussian_rc}. ---")
     else:
-        print("--- Gaussian LOAM finished successfully. ---")
+        print(f"--- Gaussian {mode.upper()} finished successfully. ---")
 
 
-def run_script(args):
-    with CONFIG_PATH.open("r", encoding="utf-8") as f:
+def run_workspace(args, mode):
+    config_path = CONFIG_PATHS[mode]
+    param_grid = PARAM_GRID_LOAM if mode == "loam" else PARAM_GRID_ORIG
+    start_cmd = GAUSSIAN_START_CMDS[mode]
+
+    with config_path.open("r", encoding="utf-8") as f:
         original_text = f.read()
 
     original_config = yaml.safe_load(original_text)
     if not isinstance(original_config, dict):
-        raise RuntimeError(f"Expected YAML mapping in {CONFIG_PATH}")
+        raise RuntimeError(f"Expected YAML mapping in {config_path}")
 
     # If --single flag is set, just run once without modifying config
     if args.single:
-        print("--- Running single time without parameter sweep ---")
-        run_single_combo({}, 1, 1)
-        print("--- Single run completed. ---")
+        print(f"--- Running single time without parameter sweep for {mode.upper()} ---")
+        run_single_combo({}, 1, 1, start_cmd, mode)
+        print(f"--- Single run completed for {mode.upper()}. ---")
         return
 
-    base_combos = generate_combinations(PARAM_GRID)
+    base_combos = generate_combinations(param_grid)
     coupled_combos = generate_coupled_combinations(COUPLED_PARAM_GROUPS)
     combos = merge_combo_sources(base_combos, coupled_combos)
-    print(f"--- Running {len(combos)} parameter combinations ---")
+    print(f"--- Running {len(combos)} parameter combinations for {mode.upper()} ---")
 
     try:
         for run_idx, combo in enumerate(combos, start=1):
             run_config = dict(original_config)
             run_config.update(combo)
-            write_config(run_config, CONFIG_PATH)
-            run_single_combo(combo, run_idx, len(combos))
+            write_config(run_config, config_path)
+            run_single_combo(combo, run_idx, len(combos), start_cmd, mode)
     finally:
         # Always restore the exact original file content (including comments/formatting).
-        with CONFIG_PATH.open("w", encoding="utf-8") as f:
+        with config_path.open("w", encoding="utf-8") as f:
             f.write(original_text)
-        print("--- Restored original r3live.yaml ---")
+        print(f"--- Restored original r3live.yaml for {mode.upper()} ---")
 
-    print("--- All runs completed. ---")
+    print(f"--- All runs completed for {mode.upper()}. ---")
+
+
+def run_script(args):
+    if args.mode == "both":
+        run_workspace(args, "loam")
+        run_workspace(args, "orig")
+    else:
+        run_workspace(args, args.mode)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run Gaussian LIC with parameter sweeps or single run")
     parser.add_argument("--single", action="store_true", help="Run once without parameter sweep (no config modifications)")
+    parser.add_argument("--mode", choices=["loam", "orig", "both"], default="loam", help="Which workspace to run (loam, orig, or both)")
     args = parser.parse_args()
     
     run_script(args)
