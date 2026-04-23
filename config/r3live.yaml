@@ -35,7 +35,6 @@ optimize_depth: true
 lambda_depth: 0.005
 iteration_decay: true
 optimization_max_iters: 100
-optimization_snapshot_interval: 2
 enable_optimization: true
 apply_exposure: false
 exposure_lr: 0.001

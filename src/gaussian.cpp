@@ -86,6 +86,29 @@ SnapshotManifestCache& getSnapshotManifestCache()
     return cache;
 }
 
+// Adaptive snapshot interval: save more frequently early, less frequently later
+// 0-9:    save every 1 iteration
+// 10-19:  save every 2 iterations
+// 20-49:  save every 5 iterations
+// 50+:    save every 10 iterations
+int getAdaptiveSnapshotInterval(int frame_optimization_count)
+{
+    if (frame_optimization_count < 10)
+        return 1;
+    else if (frame_optimization_count < 20)
+        return 2;
+    else if (frame_optimization_count < 50)
+        return 5;
+    else
+        return 10;
+}
+
+bool shouldTakeSnapshot(int frame_optimization_count)
+{
+    int interval = getAdaptiveSnapshotInterval(frame_optimization_count);
+    return frame_optimization_count % interval == 0;
+}
+
 std::string jsonEscape(const std::string& input)
 {
     std::string out;
@@ -923,7 +946,6 @@ GaussianModel::GaussianModel(const Params& prm)
     lambda_depth_ = prm.lambda_depth;
     iteration_decay_ = prm.iteration_decay;
     optimization_max_iters_ = prm.optimization_max_iters;
-    optimization_snapshot_interval_ = prm.optimization_snapshot_interval;
 
     apply_exposure_ = prm.apply_exposure;
     exposure_lr_ = prm.exposure_lr;
@@ -1636,7 +1658,7 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
         auto loss = (1.0 - lambda_dssim) * Ll1 + lambda_dssim * (1.0 - ssim_value);
         if (pc->optimize_depth_) loss += lambda_depth * Ll1_depth;
 
-        if (pc->optimization_snapshot_interval_ > 0 && frame_optimization_count == 0)
+        if (frame_optimization_count == 0)
         {
             torch::NoGradGuard no_grad;
             auto rendered_image_snapshot = rendered_image.detach().clamp(0, 1);
@@ -1682,8 +1704,7 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
 
         frame_optimization_count += 1;
 
-        if (pc->optimization_snapshot_interval_ > 0 &&
-            frame_optimization_count % pc->optimization_snapshot_interval_ == 0)
+        if (shouldTakeSnapshot(frame_optimization_count))
         {
             torch::NoGradGuard no_grad;
             auto snapshot_pkg = render(viewpoint_cam, pc, bg, pc->apply_exposure_);

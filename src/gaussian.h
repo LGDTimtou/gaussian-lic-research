@@ -270,7 +270,6 @@ public:
     double lambda_depth_;
     bool iteration_decay_;
     int optimization_max_iters_;
-    int optimization_snapshot_interval_;
     std::unordered_map<std::string, int> frame_optimization_counts_;
 
     bool apply_exposure_;

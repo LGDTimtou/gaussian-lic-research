@@ -94,7 +94,6 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"optimize_depth\": " << (prm.optimize_depth ? "true" : "false") << ",\n";
     ofs << "    \"enable_optimization\": " << (prm.enable_optimization ? "true" : "false") << ",\n";
     ofs << "    \"optimization_max_iters\": " << prm.optimization_max_iters << ",\n";
-    ofs << "    \"optimization_snapshot_interval\": " << prm.optimization_snapshot_interval << ",\n";
     ofs << "    \"lambda_depth\": " << std::setprecision(6) << prm.lambda_depth << "\n";
     ofs << "  },\n";
     ofs << "  \"timings_seconds\": {\n";
