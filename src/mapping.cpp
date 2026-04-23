@@ -79,6 +79,7 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"depth_completion\": " << (prm.depth_completion ? "true" : "false") << ",\n";
     ofs << "    \"patch_size\": " << prm.patch_size << ",\n";
     ofs << "    \"max_depth\": " << std::setprecision(6) << prm.max_depth << ",\n";
+    ofs << "    \"downsample_rate\": " << std::setprecision(6) << prm.downsample_rate << ",\n";
     ofs << "    \"select_every_k_frame\": " << prm.select_every_k_frame << ",\n";
     ofs << "    \"scaling_scale\": " << std::setprecision(6) << prm.scaling_scale << ",\n";
     ofs << "    \"scaling_lr\": " << std::setprecision(6) << prm.scaling_lr << ",\n";
@@ -94,7 +95,8 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"step\": " << std::setprecision(6) << gaussians->t_step_ << ",\n";
     ofs << "    \"cpu_to_gpu\": " << std::setprecision(6) << gaussians->t_tocuda_ << ",\n";
     ofs << "    \"total_adding\": " << std::setprecision(6) << total_adding_time << ",\n";
-    ofs << "    \"total_extending\": " << std::setprecision(6) << total_extending_time << "\n";
+    ofs << "    \"total_extending\": " << std::setprecision(6) << total_extending_time << ",\n";
+    ofs << "    \"snapshot_saving\": " << std::setprecision(6) << gaussians->t_snapshot_ << "\n";
     ofs << "  },\n";
     ofs << "  \"placed_source_counts\": {\n";
     ofs << "    \"from_lidar\": " << gaussians->inserted_from_lidar_ << ",\n";
@@ -341,6 +343,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     std::cout << std::fixed << std::setprecision(2) << "         2) Backward " << gaussians->t_backward_ << "s" << std::endl;
     std::cout << std::fixed << std::setprecision(2) << "         3) Step " << gaussians->t_step_ << "s" << std::endl;
     std::cout << std::fixed << std::setprecision(2) << "         4) CPU2GPU " << gaussians->t_tocuda_ << "s" << std::endl;
+    std::cout << std::fixed << std::setprecision(2) << "         5) Snapshot Saving " << gaussians->t_snapshot_ << "s" << std::endl;
     std::cout << std::fixed << std::setprecision(2) << "        [Total Adding Time] " << total_adding_time << "s" << std::endl;
     std::cout << std::fixed << std::setprecision(2) << "        [Total Extending Time] " << total_extending_time << "s" << std::endl;
     std::cout << "        [Placed from LiDAR] " << gaussians->inserted_from_lidar_ << std::endl;
@@ -398,7 +401,10 @@ int main(int argc, char** argv)
             if (gaussians_initialized && (now - last_point_time > 5.0)) 
             {
                 m_buf.lock();
-                if (point_buf.empty()) exit_flag = true;
+                if (point_buf.empty()) {
+                    exit_flag = true;
+                    ros::shutdown();
+                }
                 m_buf.unlock();
             } 
             std::this_thread::sleep_for(std::chrono::milliseconds(500));

@@ -74,6 +74,7 @@ public:
         depth_completion = node["depth_completion"].as<bool>();
         patch_size = node["patch_size"].as<int>();
         max_depth = node["max_depth"].as<double>();
+        downsample_rate = node["downsample_rate"] ? node["downsample_rate"].as<double>() : 1.0;
         if (height == 512 && width == 640) engine_path = pkg_path + "/ckpt/spnet_512_640.engine";
         if (height == 480 && width == 640) engine_path = pkg_path + "/ckpt/spnet_480_640.engine";
 
@@ -118,6 +119,7 @@ public:
     bool depth_completion;
     int patch_size;
     double max_depth;
+    double downsample_rate;
     std::string engine_path;
 
     /// gaussian

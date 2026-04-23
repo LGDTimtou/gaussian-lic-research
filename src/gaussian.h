@@ -72,7 +72,8 @@ public:
       : fx_(prm.fx), fy_(prm.fy), cx_(prm.cx), cy_(prm.cy),
         select_every_k_frame_(prm.select_every_k_frame),
         depth_completion_(prm.depth_completion),
-                patch_size_(prm.patch_size), max_depth_(prm.max_depth),
+        patch_size_(prm.patch_size), max_depth_(prm.max_depth),
+        downsample_rate_(prm.downsample_rate),
         all_frame_num_(0), is_keyframe_current_(false),
         depth_completer_(prm.engine_path, prm.width, prm.height) {}
         
@@ -88,6 +89,7 @@ public:
     bool depth_completion_;
     int patch_size_;
     double max_depth_;
+    double downsample_rate_;
 
     int all_frame_num_;
     bool is_keyframe_current_;
@@ -218,6 +220,7 @@ public:
     double t_step_;
     double t_optlist_;
     double t_tocuda_;
+    double t_snapshot_;
 };
 
 void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianModel>& pc);

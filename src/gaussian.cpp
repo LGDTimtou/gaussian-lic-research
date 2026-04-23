@@ -165,6 +165,19 @@ FrameSnapshotRecord& getOrCreateSnapshotFrameRecord(const std::string& frame_nam
     return it->second;
 }
 
+static bool shouldSaveOptimizationSnapshot(uint64_t optimization_count)
+{
+    if (optimization_count == 0)
+        return false;
+    if (optimization_count <= 10)
+        return true;
+    if (optimization_count <= 20)
+        return (optimization_count % 2) == 0;
+    if (optimization_count <= 50)
+        return (optimization_count % 5) == 0;
+    return (optimization_count % 10) == 0;
+}
+
 void writeSnapshotMetricsJson(const fs::path& json_path)
 {
     std::ofstream ofs(json_path, std::ios::trunc);
@@ -332,6 +345,9 @@ std::vector<PixelPosition> selectFromDepthCompletion(const cv::Mat& depth_A, con
 
 void Dataset::addFrame(Frame& cur_frame)
 {
+    static std::mt19937 gen(1337);
+    std::uniform_real_distribution<double> dis(0.0, 1.0);
+
     /// image
     cv_bridge::CvImagePtr cv_ptr;
     cv_ptr = cv_bridge::toCvCopy(cur_frame.image_msg, sensor_msgs::image_encodings::BGR8);
@@ -359,6 +375,7 @@ void Dataset::addFrame(Frame& cur_frame)
         pcl::fromROSMsg(*cur_frame.point_msg, *cloud);
         for (const auto& pt : cloud->points)
         {
+            if (downsample_rate_ < 1.0 && dis(gen) > downsample_rate_) continue;
             pointcloud_.emplace_back(Eigen::Vector3d(pt.x, pt.y, pt.z));
             pointcolor_.emplace_back(Eigen::Vector3d(pt.r, pt.g, pt.b) / 255.0);
             pointsource_.emplace_back(POINT_SOURCE_LIDAR);
@@ -408,6 +425,7 @@ void Dataset::addFrame(Frame& cur_frame)
                 std::vector<PixelPosition> new_positions = selectFromDepthCompletion(depth_map, wanted_depth, patch_size_);
                 for (const auto& pt : new_positions) 
                 {
+                    if (downsample_rate_ < 1.0 && dis(gen) > downsample_rate_) continue;
                     int u = pt.u, v = pt.v;
                     float depth = wanted_depth.at<float>(v, u);
                     assert(depth > 0);
@@ -509,6 +527,7 @@ GaussianModel::GaussianModel(const Params& prm)
     t_step_ = 0;
     t_optlist_ = 0;
     t_tocuda_ = 0;
+    t_snapshot_ = 0;
 }
 
 torch::Tensor GaussianModel::getScaling()
@@ -1133,7 +1152,10 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
 
         if (viewpoint_cam->optimization_count_ == 0)
         {
+            auto t_snap_start = std::chrono::steady_clock::now();
             saveSnapshotArtifacts(result_path, viewpoint_cam, rendered_image, gt_image, m_lpips, 0);
+            auto t_snap_end = std::chrono::steady_clock::now();
+            pc->t_snapshot_ += std::chrono::duration_cast<std::chrono::duration<double>>(t_snap_end - t_snap_start).count();
         }
 
         auto mask = (gt_depth > 0) & (rendered_depth > 0);
@@ -1174,8 +1196,9 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
 
         viewpoint_cam->optimization_count_ += 1;
         if (pc->optimization_snapshot_interval_ > 0 &&
-            viewpoint_cam->optimization_count_ % static_cast<uint64_t>(pc->optimization_snapshot_interval_) == 0)
+            shouldSaveOptimizationSnapshot(viewpoint_cam->optimization_count_))
         {
+            auto t_snap_start = std::chrono::steady_clock::now();
             torch::NoGradGuard no_grad;
             auto snapshot_render_pkg = render(viewpoint_cam, pc, bg, pc->apply_exposure_);
             auto snapshot_rendered_image = std::get<0>(snapshot_render_pkg);
@@ -1185,6 +1208,8 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
                                   gt_image,
                                   m_lpips,
                                   viewpoint_cam->optimization_count_);
+            auto t_snap_end = std::chrono::steady_clock::now();
+            pc->t_snapshot_ += std::chrono::duration_cast<std::chrono::duration<double>>(t_snap_end - t_snap_start).count();
         }
     }
 

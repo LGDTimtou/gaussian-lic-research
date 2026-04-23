@@ -12,6 +12,7 @@ optimization_max_iters: 100
 depth_completion: true
 patch_size: 10
 max_depth: 20
+downsample_rate: 1.0
 
 sh_degree: 3
 white_background: false  # no adjustment needed
