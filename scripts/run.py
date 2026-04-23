@@ -5,6 +5,7 @@ import time
 import signal
 import os
 import yaml
+import argparse
 
 
 CONFIG_PATH = Path.home() / "catkin_gaussian_loam/src/Gaussian-LIC/config/r3live.yaml"
@@ -157,13 +158,20 @@ def run_single_combo(combo, run_idx, total_runs):
         print("--- Gaussian LOAM finished successfully. ---")
 
 
-def run_script():
+def run_script(args):
     with CONFIG_PATH.open("r", encoding="utf-8") as f:
         original_text = f.read()
 
     original_config = yaml.safe_load(original_text)
     if not isinstance(original_config, dict):
         raise RuntimeError(f"Expected YAML mapping in {CONFIG_PATH}")
+
+    # If --single flag is set, just run once without modifying config
+    if args.single:
+        print("--- Running single time without parameter sweep ---")
+        run_single_combo({}, 1, 1)
+        print("--- Single run completed. ---")
+        return
 
     base_combos = generate_combinations(PARAM_GRID)
     coupled_combos = generate_coupled_combinations(COUPLED_PARAM_GROUPS)
@@ -185,4 +193,8 @@ def run_script():
     print("--- All runs completed. ---")
 
 if __name__ == "__main__":
-    run_script()
+    parser = argparse.ArgumentParser(description="Run Gaussian LIC with parameter sweeps or single run")
+    parser.add_argument("--single", action="store_true", help="Run once without parameter sweep (no config modifications)")
+    args = parser.parse_args()
+    
+    run_script(args)
