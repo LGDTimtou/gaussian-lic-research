@@ -359,8 +359,10 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
                                (fs::path(run_folder) / fs::path("tree_output") / fs::path("combined")).string());
     dataset->setCoverageOutputDir((fs::path(run_folder) / fs::path("coverage")).string());
     const std::string optimization_snapshots_dir =
-        (fs::path(run_folder) / fs::path("optimization_snapshots")).string();
-    if (prm.optimization_snapshot_interval > 0)
+        prm.enable_optimization_snapshots
+            ? (fs::path(run_folder) / fs::path("optimization_snapshots")).string()
+            : std::string();
+    if (!optimization_snapshots_dir.empty())
     {
         fs::create_directories(optimization_snapshots_dir);
     }

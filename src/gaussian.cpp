@@ -86,29 +86,6 @@ SnapshotManifestCache& getSnapshotManifestCache()
     return cache;
 }
 
-// Adaptive snapshot interval: save more frequently early, less frequently later
-// 0-9:    save every 1 iteration
-// 10-19:  save every 2 iterations
-// 20-49:  save every 5 iterations
-// 50+:    save every 10 iterations
-int getAdaptiveSnapshotInterval(int frame_optimization_count)
-{
-    if (frame_optimization_count < 10)
-        return 1;
-    else if (frame_optimization_count < 20)
-        return 2;
-    else if (frame_optimization_count < 50)
-        return 5;
-    else
-        return 10;
-}
-
-bool shouldTakeSnapshot(int frame_optimization_count)
-{
-    int interval = getAdaptiveSnapshotInterval(frame_optimization_count);
-    return frame_optimization_count % interval == 0;
-}
-
 std::string jsonEscape(const std::string& input)
 {
     std::string out;
@@ -1733,7 +1710,7 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
 
         frame_optimization_count += 1;
 
-        if (shouldTakeSnapshot(frame_optimization_count))
+        if (!intermediate_output_root.empty())
         {
             auto snapshot_start = std::chrono::steady_clock::now();
             torch::NoGradGuard no_grad;
