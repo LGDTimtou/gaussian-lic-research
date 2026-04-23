@@ -794,10 +794,16 @@ void Dataset::addFrame(Frame& cur_frame)
         }
 
         const cv::Mat& depth_reference = !depth_for_edges.empty() ? depth_for_edges : depth_map;
+        auto tree_build_start = std::chrono::steady_clock::now();
         std::vector<cv::Rect> quadtree_leaves = buildTreeLeavesLevelwise(quadtree_edge_map,
                                           tree_max_leaves_,
                                           coverage_mask_for_quadtree,
                                           tree_type_);
+        auto tree_build_end = std::chrono::steady_clock::now();
+        const double tree_build_dt =
+            std::chrono::duration_cast<std::chrono::duration<double>>(tree_build_end - tree_build_start).count();
+        t_tree_build_ += tree_build_dt;
+        t_tree_total_ += tree_build_dt;
         for (const auto& leaf : quadtree_leaves)
         {
             if (isRectFullyCovered(leaf, coverage_mask_for_quadtree))
@@ -845,6 +851,7 @@ void Dataset::addFrame(Frame& cur_frame)
 
             if (!combined_tree_output_dir_.empty())
             {
+                auto tree_overlay_start = std::chrono::steady_clock::now();
                 int combined_leaf_count = 0;
                 cv::Mat overlay_combined = renderQuadtreeOverlay(rgb_u8_for_overlay,
                                                                  combined_edges,
@@ -853,6 +860,11 @@ void Dataset::addFrame(Frame& cur_frame)
                                                                  coverage_mask_for_quadtree,
                                                                  tree_type_,
                                                                  combined_leaf_count);
+                auto tree_overlay_end = std::chrono::steady_clock::now();
+                const double tree_overlay_dt = std::chrono::duration_cast<std::chrono::duration<double>>(
+                    tree_overlay_end - tree_overlay_start).count();
+                t_tree_overlay_ += tree_overlay_dt;
+                t_tree_total_ += tree_overlay_dt;
                 const std::string combined_tree_path = (fs::path(combined_tree_output_dir_) /
                                                         fs::path("tree_combined_" + frame_id + "_leaves-" + std::to_string(combined_leaf_count) + ".png")).string();
                 cv::imwrite(combined_tree_path, overlay_combined);
@@ -861,6 +873,7 @@ void Dataset::addFrame(Frame& cur_frame)
 
         if (!rgb_tree_output_dir_.empty() && !rgb_edges.empty())
         {
+            auto tree_overlay_start = std::chrono::steady_clock::now();
             int rgb_leaf_count = 0;
             cv::Mat overlay_rgb = renderQuadtreeOverlay(rgb_u8_for_overlay,
                                                         rgb_edges,
@@ -869,6 +882,11 @@ void Dataset::addFrame(Frame& cur_frame)
                                                         coverage_mask_for_quadtree,
                                                         tree_type_,
                                                         rgb_leaf_count);
+            auto tree_overlay_end = std::chrono::steady_clock::now();
+            const double tree_overlay_dt = std::chrono::duration_cast<std::chrono::duration<double>>(
+                tree_overlay_end - tree_overlay_start).count();
+            t_tree_overlay_ += tree_overlay_dt;
+            t_tree_total_ += tree_overlay_dt;
             const std::string rgb_tree_path = (fs::path(rgb_tree_output_dir_) /
                                                fs::path("tree_rgb_" + frame_id + "_leaves-" + std::to_string(rgb_leaf_count) + ".png")).string();
             cv::imwrite(rgb_tree_path, overlay_rgb);
@@ -876,6 +894,7 @@ void Dataset::addFrame(Frame& cur_frame)
 
         if (!depth_tree_output_dir_.empty() && !depth_edges.empty())
         {
+            auto tree_overlay_start = std::chrono::steady_clock::now();
             int depth_leaf_count = 0;
             cv::Mat overlay_depth = renderQuadtreeOverlay(rgb_u8_for_overlay,
                                                           depth_edges,
@@ -884,6 +903,11 @@ void Dataset::addFrame(Frame& cur_frame)
                                                           coverage_mask_for_quadtree,
                                                           tree_type_,
                                                           depth_leaf_count);
+            auto tree_overlay_end = std::chrono::steady_clock::now();
+            const double tree_overlay_dt = std::chrono::duration_cast<std::chrono::duration<double>>(
+                tree_overlay_end - tree_overlay_start).count();
+            t_tree_overlay_ += tree_overlay_dt;
+            t_tree_total_ += tree_overlay_dt;
             const std::string depth_tree_path = (fs::path(depth_tree_output_dir_) /
                                                  fs::path("tree_depth_" + frame_id + "_leaves-" + std::to_string(depth_leaf_count) + ".png")).string();
             cv::imwrite(depth_tree_path, overlay_depth);
@@ -966,6 +990,7 @@ GaussianModel::GaussianModel(const Params& prm)
     t_step_ = 0;
     t_optlist_ = 0;
     t_tocuda_ = 0;
+    t_snapshot_ = 0;
 }
 
 torch::Tensor GaussianModel::getScaling()
@@ -1660,6 +1685,7 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
 
         if (frame_optimization_count == 0)
         {
+            auto snapshot_start = std::chrono::steady_clock::now();
             torch::NoGradGuard no_grad;
             auto rendered_image_snapshot = rendered_image.detach().clamp(0, 1);
             auto gt_image_snapshot = gt_image.detach().clamp(0, 1);
@@ -1675,6 +1701,9 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
                                      psnr,
                                      ssim,
                                      lpips);
+            torch::cuda::synchronize();
+            auto snapshot_end = std::chrono::steady_clock::now();
+            pc->t_snapshot_ += std::chrono::duration_cast<std::chrono::duration<double>>(snapshot_end - snapshot_start).count();
         }
 
         torch::cuda::synchronize();
@@ -1706,6 +1735,7 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
 
         if (shouldTakeSnapshot(frame_optimization_count))
         {
+            auto snapshot_start = std::chrono::steady_clock::now();
             torch::NoGradGuard no_grad;
             auto snapshot_pkg = render(viewpoint_cam, pc, bg, pc->apply_exposure_);
             auto rendered_image_snapshot = std::get<0>(snapshot_pkg).clamp(0, 1);
@@ -1724,6 +1754,9 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
                                      psnr,
                                      ssim,
                                      lpips);
+            torch::cuda::synchronize();
+            auto snapshot_end = std::chrono::steady_clock::now();
+            pc->t_snapshot_ += std::chrono::duration_cast<std::chrono::duration<double>>(snapshot_end - snapshot_start).count();
         }
     }
 

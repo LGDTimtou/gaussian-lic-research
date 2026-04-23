@@ -61,6 +61,7 @@ void writeRunInfoJson(const std::string& json_path,
                       double total_mapping_time,
                       double total_adding_time,
                       double total_extending_time,
+                      const std::shared_ptr<Dataset>& dataset,
                       const std::shared_ptr<GaussianModel>& gaussians,
                       const EvalMetrics& eval_metrics)
 {
@@ -96,14 +97,27 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"optimization_max_iters\": " << prm.optimization_max_iters << ",\n";
     ofs << "    \"lambda_depth\": " << std::setprecision(6) << prm.lambda_depth << "\n";
     ofs << "  },\n";
+    const double optimization_breakdown_sum = gaussians->t_forward_ +
+                                              gaussians->t_backward_ +
+                                              gaussians->t_step_ +
+                                              gaussians->t_tocuda_ +
+                                              gaussians->t_optlist_ +
+                                              gaussians->t_snapshot_;
+    const double optimization_unaccounted = total_mapping_time - optimization_breakdown_sum;
     ofs << "  \"timings_seconds\": {\n";
     ofs << "    \"total_mapping\": " << std::setprecision(6) << total_mapping_time << ",\n";
     ofs << "    \"forward\": " << std::setprecision(6) << gaussians->t_forward_ << ",\n";
     ofs << "    \"backward\": " << std::setprecision(6) << gaussians->t_backward_ << ",\n";
     ofs << "    \"step\": " << std::setprecision(6) << gaussians->t_step_ << ",\n";
+    ofs << "    \"opt_list_setup\": " << std::setprecision(6) << gaussians->t_optlist_ << ",\n";
     ofs << "    \"cpu_to_gpu\": " << std::setprecision(6) << gaussians->t_tocuda_ << ",\n";
+    ofs << "    \"snapshot\": " << std::setprecision(6) << gaussians->t_snapshot_ << ",\n";
+    ofs << "    \"optimization_unaccounted\": " << std::setprecision(6) << optimization_unaccounted << ",\n";
     ofs << "    \"total_adding\": " << std::setprecision(6) << total_adding_time << ",\n";
-    ofs << "    \"total_extending\": " << std::setprecision(6) << total_extending_time << "\n";
+    ofs << "    \"total_extending\": " << std::setprecision(6) << total_extending_time << ",\n";
+    ofs << "    \"tree_build\": " << std::setprecision(6) << dataset->t_tree_build_ << ",\n";
+    ofs << "    \"tree_overlay\": " << std::setprecision(6) << dataset->t_tree_overlay_ << ",\n";
+    ofs << "    \"tree_total\": " << std::setprecision(6) << dataset->t_tree_total_ << "\n";
     ofs << "  },\n";
     ofs << "  \"placed_source_counts\": {\n";
     ofs << "    \"from_lidar\": " << gaussians->inserted_from_lidar_ << ",\n";
@@ -479,14 +493,27 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     }
 
     /// [6] evaluation
+    const double optimization_breakdown_sum = gaussians->t_forward_ +
+                                              gaussians->t_backward_ +
+                                              gaussians->t_step_ +
+                                              gaussians->t_tocuda_ +
+                                              gaussians->t_optlist_ +
+                                              gaussians->t_snapshot_;
+    const double optimization_unaccounted = total_mapping_time - optimization_breakdown_sum;
     std::cout << "\n     🎉 Runtime Statistics 🎉\n";
-    std::cout << std::fixed << std::setprecision(2) << "\n        [Total Mapping Time] " << total_mapping_time << "s" << std::endl;
+    std::cout << std::fixed << std::setprecision(2) << "\n        [Total Optimization Time] " << total_mapping_time << "s" << std::endl;
     std::cout << std::fixed << std::setprecision(2) << "         1) Forward " << gaussians->t_forward_ << "s" << std::endl;
     std::cout << std::fixed << std::setprecision(2) << "         2) Backward " << gaussians->t_backward_ << "s" << std::endl;
     std::cout << std::fixed << std::setprecision(2) << "         3) Step " << gaussians->t_step_ << "s" << std::endl;
     std::cout << std::fixed << std::setprecision(2) << "         4) CPU2GPU " << gaussians->t_tocuda_ << "s" << std::endl;
+    std::cout << std::fixed << std::setprecision(2) << "         5) OptList Setup " << gaussians->t_optlist_ << "s" << std::endl;
+    std::cout << std::fixed << std::setprecision(2) << "         6) Snapshot Save " << gaussians->t_snapshot_ << "s" << std::endl;
+    std::cout << std::fixed << std::setprecision(2) << "         7) Optimization Unaccounted " << optimization_unaccounted << "s" << std::endl;
     std::cout << std::fixed << std::setprecision(2) << "        [Total Adding Time] " << total_adding_time << "s" << std::endl;
     std::cout << std::fixed << std::setprecision(2) << "        [Total Extending Time] " << total_extending_time << "s" << std::endl;
+    std::cout << std::fixed << std::setprecision(2) << "        [Tree Build Time] " << dataset->t_tree_build_ << "s" << std::endl;
+    std::cout << std::fixed << std::setprecision(2) << "        [Tree Overlay Time] " << dataset->t_tree_overlay_ << "s" << std::endl;
+    std::cout << std::fixed << std::setprecision(2) << "        [Tree Total Time] " << dataset->t_tree_total_ << "s" << std::endl;
     std::cout << "        [Placed from LiDAR] " << gaussians->inserted_from_lidar_ << std::endl;
     std::cout << "        [Placed from Depth Completion] " << gaussians->inserted_from_depth_completion_ << std::endl;
     torch::NoGradGuard no_grad;
@@ -507,6 +534,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
                      total_mapping_time,
                      total_adding_time,
                      total_extending_time,
+                     dataset,
                      gaussians,
                      eval_metrics);
     std::cout << "        [Run Info JSON] " << run_info_json_path << std::endl;

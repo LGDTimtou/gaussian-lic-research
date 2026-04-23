@@ -81,7 +81,8 @@ public:
         depth_edge_canny_high_(prm.depth_edge_canny_high),
         tree_max_leaves_(prm.tree_max_leaves),
         tree_type_(prm.tree_type),
-        all_frame_num_(0), is_keyframe_current_(false),
+                all_frame_num_(0), is_keyframe_current_(false),
+                t_tree_build_(0.0), t_tree_overlay_(0.0), t_tree_total_(0.0),
         depth_completer_(prm.engine_path, prm.width, prm.height) {}
         
     void addFrame(Frame& cur_frame);
@@ -175,6 +176,10 @@ public:
 
     int all_frame_num_;
     bool is_keyframe_current_;
+
+    double t_tree_build_;
+    double t_tree_overlay_;
+    double t_tree_total_;
 
     Eigen::aligned_vector<Eigen::Matrix3d> R_wc_;
     Eigen::aligned_vector<Eigen::Vector3d> t_wc_;
@@ -315,6 +320,7 @@ public:
     double t_step_;
     double t_optlist_;
     double t_tocuda_;
+    double t_snapshot_;
 };
 
 void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianModel>& pc);
