@@ -20,7 +20,7 @@ CONFIG_PATHS = {
 # Each key must exist in r3live.yaml and each value must be a list.
 PARAM_GRID_LOAM = {
     "initial_opacity": [0.5, 0.7, 1.0],
-    "tree_max_leaves": [1000, 2500, 5000, 10000, 20000],
+    "tree_max_leaves": [1000, 2500, 5000, 10000, 25000, 50000],
     "tree_type": ["quadtree", "kdtree"],
     "coverage_alpha_threshold": [0.5, 0.7, 0.9],
 }
@@ -33,6 +33,11 @@ PARAM_GRID_ORIG = {
 # Coupled parameters: values inside one option stay linked together.
 # Example: keep x and y paired while still combining with the base param grid.
 COUPLED_PARAM_GROUPS = {
+    "group": [
+        {"rgb_edge_canny_low": 10, "rgb_edge_canny_high": 30},
+        {"rgb_edge_canny_low": 30, "rgb_edge_canny_high": 90},
+        {"rgb_edge_canny_low": 50, "rgb_edge_canny_high": 150},
+    ]
     
 }
 

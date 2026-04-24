@@ -1,0 +1,118 @@
+Default vs Tree benchmark comparison report
+===========================================
+
+Default run: 20260424_024449
+  Default gaussians: 65,538
+  Default novel_psnr: 23.5993
+  Search range: 58,984 - 72,092
+  Tree benchmark run: 20260423_225310_sel-5_rgb-30-90_tree-kdtree_leaves-1000_cov-0.90
+    Tree gaussians: 64,736
+    Tree novel_psnr: 23.5710
+    Delta PSNR: -0.0283
+    Delta gaussians: -1.2%
+    Params: tree=kdtree, leaves=1000, rgb=30.0-90.0, cov=0.9, op=0.7
+
+Default run: 20260424_024653
+  Default gaussians: 110,947
+  Default novel_psnr: 23.9591
+  Search range: 99,852 - 122,042
+  Tree benchmark run: 20260424_010926_sel-5_rgb-30-90_tree-quadtree_leaves-2500_cov-0.90
+    Tree gaussians: 108,664
+    Tree novel_psnr: 23.4217
+    Delta PSNR: -0.5373
+    Delta gaussians: -2.1%
+    Params: tree=quadtree, leaves=2500, rgb=30.0-90.0, cov=0.9, op=1.0
+
+Default run: 20260424_024852
+  Default gaussians: 154,103
+  Default novel_psnr: 24.2569
+  Search range: 138,692 - 169,514
+  Tree benchmark run: 20260423_211557_sel-5_rgb-30-90_tree-kdtree_leaves-2500_cov-0.90
+    Tree gaussians: 164,285
+    Tree novel_psnr: 24.2012
+    Delta PSNR: -0.0557
+    Delta gaussians: +6.6%
+    Params: tree=kdtree, leaves=2500, rgb=30.0-90.0, cov=0.9, op=0.5
+
+Default run: 20260424_025055
+  Default gaussians: 178,300
+  Default novel_psnr: 24.2954
+  Search range: 160,470 - 196,131
+  Tree benchmark run: 20260423_211557_sel-5_rgb-30-90_tree-kdtree_leaves-2500_cov-0.90
+    Tree gaussians: 164,285
+    Tree novel_psnr: 24.2012
+    Delta PSNR: -0.0942
+    Delta gaussians: -7.9%
+    Params: tree=kdtree, leaves=2500, rgb=30.0-90.0, cov=0.9, op=0.5
+
+Default run: 20260424_025302
+  Default gaussians: 213,109
+  Default novel_psnr: 24.3954
+  Search range: 191,798 - 234,420
+  Tree benchmark run: 20260423_214649_sel-5_rgb-30-90_tree-quadtree_leaves-10000_cov-0.70
+    Tree gaussians: 205,012
+    Tree novel_psnr: 24.0690
+    Delta PSNR: -0.3264
+    Delta gaussians: -3.8%
+    Params: tree=quadtree, leaves=10000, rgb=30.0-90.0, cov=0.7, op=0.5
+
+Default run: 20260424_025513
+  Default gaussians: 261,312
+  Default novel_psnr: 24.3976
+  Search range: 235,180 - 287,444
+  Tree benchmark run: 20260423_212719_sel-5_rgb-30-90_tree-quadtree_leaves-5000_cov-0.90
+    Tree gaussians: 270,780
+    Tree novel_psnr: 24.4456
+    Delta PSNR: +0.0480
+    Delta gaussians: +3.6%
+    Params: tree=quadtree, leaves=5000, rgb=30.0-90.0, cov=0.9, op=0.5
+
+Default run: 20260424_025946
+  Default gaussians: 318,786
+  Default novel_psnr: 24.5732
+  Search range: 286,907 - 350,665
+  Tree benchmark run: 20260423_213822_sel-5_rgb-30-90_tree-kdtree_leaves-5000_cov-0.90
+    Tree gaussians: 303,475
+    Tree novel_psnr: 24.3943
+    Delta PSNR: -0.1789
+    Delta gaussians: -4.8%
+    Params: tree=kdtree, leaves=5000, rgb=30.0-90.0, cov=0.9, op=0.5
+
+Default run: 20260424_025726
+  Default gaussians: 332,437
+  Default novel_psnr: 24.6088
+  Search range: 299,193 - 365,681
+  Tree benchmark run: 20260423_235452_sel-5_rgb-30-90_tree-quadtree_leaves-10000_cov-0.90
+    Tree gaussians: 364,933
+    Tree novel_psnr: 24.4717
+    Delta PSNR: -0.1371
+    Delta gaussians: +9.8%
+    Params: tree=quadtree, leaves=10000, rgb=30.0-90.0, cov=0.9, op=0.7
+
+Default run: 20260424_030203
+  Default gaussians: 393,663
+  Default novel_psnr: 24.6931
+  Search range: 354,296 - 433,030
+  Tree benchmark run: 20260423_215108_sel-5_rgb-30-90_tree-quadtree_leaves-10000_cov-0.90
+    Tree gaussians: 414,641
+    Tree novel_psnr: 24.6965
+    Delta PSNR: +0.0035
+    Delta gaussians: +5.3%
+    Params: tree=quadtree, leaves=10000, rgb=30.0-90.0, cov=0.9, op=0.5
+
+Default run: 20260424_030423
+  Default gaussians: 423,331
+  Default novel_psnr: 24.7540
+  Search range: 380,997 - 465,665
+  Tree benchmark run: 20260423_215108_sel-5_rgb-30-90_tree-quadtree_leaves-10000_cov-0.90
+    Tree gaussians: 414,641
+    Tree novel_psnr: 24.6965
+    Delta PSNR: -0.0575
+    Delta gaussians: -2.1%
+    Params: tree=quadtree, leaves=10000, rgb=30.0-90.0, cov=0.9, op=0.5
+
+Summary:
+ - Better tree_psnr: 2
+ - Equal tree_psnr: 0
+ - Lower tree_psnr: 8
+ - No match in ±10% range: 0

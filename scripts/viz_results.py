@@ -5,7 +5,7 @@ Visualize results from Gaussian-LIC parameter sweep experiments.
 
 import json
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -451,7 +451,7 @@ def _prepare_parallel_coords(df: pd.DataFrame, columns: List[str]):
     return np.vstack(prepared).T, axis_specs
 
 
-def plot_parallel_coordinates(df: pd.DataFrame, output_file: Path, top_n: int | None = None):
+def plot_parallel_coordinates(df: pd.DataFrame, output_file: Path, top_n: Optional[int] = None):
     """Plot a parallel coordinates view for scanning parameter combinations."""
     plot_df = df.copy().sort_values("novel_psnr", ascending=False)
     title_suffix = "All runs"
@@ -522,7 +522,7 @@ def plot_parallel_coordinates(df: pd.DataFrame, output_file: Path, top_n: int | 
 def plot_parallel_coordinates_good_bad(
     df: pd.DataFrame,
     output_file: Path,
-    top_n: int | None = None,
+    top_n: Optional[int] = None,
 ):
     """Plot parallel coordinates with good/bad classification on the first segment.
 

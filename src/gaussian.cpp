@@ -261,6 +261,14 @@ std::string removeExtension(const std::string& filename)
     return filename.substr(0, ext_pos);
 }
 
+bool shouldSaveSnapshot(int frame_optimization_count)
+{
+    if (frame_optimization_count <= 10) return true;
+    if (frame_optimization_count <= 20) return (frame_optimization_count % 2) == 0;
+    if (frame_optimization_count <= 50) return (frame_optimization_count % 5) == 0;
+    return (frame_optimization_count % 10) == 0;
+}
+
 void saveIntermediateSnapshot(const std::string& intermediate_output_root,
                               const std::shared_ptr<Camera>& viewpoint_cam,
                               const torch::Tensor& rendered_image,
@@ -1710,7 +1718,7 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
 
         frame_optimization_count += 1;
 
-        if (!intermediate_output_root.empty())
+        if (!intermediate_output_root.empty() && shouldSaveSnapshot(frame_optimization_count))
         {
             auto snapshot_start = std::chrono::steady_clock::now();
             torch::NoGradGuard no_grad;
