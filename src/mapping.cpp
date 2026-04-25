@@ -351,7 +351,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     std::shared_ptr<Dataset> dataset = std::make_shared<Dataset>(prm);
     int handled_keyframe_num = 0;
     dataset->setDepthOutputDir((fs::path(run_folder) / fs::path("depth")).string());
-    dataset->setNormalOutputDir((fs::path(run_folder) / fs::path("normal")).string());
+    dataset->setNormalOutputDir((fs::path(run_folder) / fs::path("normals")).string());
     dataset->setEdgeOutputDirs((fs::path(run_folder) / fs::path("edges") / fs::path("rgb")).string(),
                                (fs::path(run_folder) / fs::path("edges") / fs::path("depth")).string(),
                                (fs::path(run_folder) / fs::path("edges") / fs::path("combined")).string());

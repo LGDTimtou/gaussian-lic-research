@@ -33,10 +33,13 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <cstdint>
 #include <cstring>
 #include <cctype>
 #include <torch/script.h>
 #include <memory>
+
+#include <pcl/features/integral_image_normal.h>
 
 namespace fs = std::filesystem;
 
@@ -348,199 +351,6 @@ void saveIntermediateSnapshot(const std::string& intermediate_output_root,
     updateSnapshotManifest(intermediate_output_root, frame_name, gt_rel_path, snapshot);
 }
 
-bool isValidDepthValue(float depth)
-{
-    return std::isfinite(depth) && depth > 1e-6f;
-}
-
-cv::Mat estimateNormalsThreeFiltersMedianSobel(const cv::Mat& depth_map,
-                                               double fx,
-                                               double fy,
-                                               double cx,
-                                               double cy)
-{
-    if (depth_map.empty())
-    {
-        return cv::Mat();
-    }
-
-    cv::Mat depth;
-    if (depth_map.type() == CV_32FC1)
-    {
-        depth = depth_map;
-    }
-    else
-    {
-        depth_map.convertTo(depth, CV_32FC1);
-    }
-
-    cv::Mat normals = cv::Mat::zeros(depth.rows, depth.cols, CV_32FC3);
-    cv::Mat x_map = cv::Mat::zeros(depth.rows, depth.cols, CV_32FC1);
-    cv::Mat y_map = cv::Mat::zeros(depth.rows, depth.cols, CV_32FC1);
-    cv::Mat z_map = cv::Mat::zeros(depth.rows, depth.cols, CV_32FC1);
-
-    for (int v = 0; v < depth.rows; ++v)
-    {
-        for (int u = 0; u < depth.cols; ++u)
-        {
-            const float z = depth.at<float>(v, u);
-            if (!isValidDepthValue(z))
-            {
-                continue;
-            }
-            z_map.at<float>(v, u) = z;
-            x_map.at<float>(v, u) = static_cast<float>((static_cast<double>(u) - cx) * z / fx);
-            y_map.at<float>(v, u) = static_cast<float>((static_cast<double>(v) - cy) * z / fy);
-        }
-    }
-
-    auto zAt = [&](int v, int u) -> float {
-        return z_map.at<float>(v, u);
-    };
-
-    for (int v = 1; v < depth.rows - 1; ++v)
-    {
-        for (int u = 1; u < depth.cols - 1; ++u)
-        {
-            const float z0 = zAt(v, u);
-            if (!isValidDepthValue(z0))
-            {
-                continue;
-            }
-
-            const float z_l = zAt(v, u - 1);
-            const float z_r = zAt(v, u + 1);
-            const float z_u = zAt(v - 1, u);
-            const float z_d = zAt(v + 1, u);
-            const float z_ul = zAt(v - 1, u - 1);
-            const float z_ur = zAt(v - 1, u + 1);
-            const float z_dl = zAt(v + 1, u - 1);
-            const float z_dr = zAt(v + 1, u + 1);
-
-            if (!isValidDepthValue(z_l) || !isValidDepthValue(z_r) ||
-                !isValidDepthValue(z_u) || !isValidDepthValue(z_d) ||
-                !isValidDepthValue(z_ul) || !isValidDepthValue(z_ur) ||
-                !isValidDepthValue(z_dl) || !isValidDepthValue(z_dr))
-            {
-                continue;
-            }
-
-            const float nx = static_cast<float>(fx) *
-                             (2.0f * (z_l - z_r) +
-                              (z_ul - z_ur) +
-                              (z_dl - z_dr));
-            const float ny = static_cast<float>(fy) *
-                             (2.0f * (z_u - z_d) +
-                              (z_ul - z_dl) +
-                              (z_ur - z_dr));
-
-            const float x0 = x_map.at<float>(v, u);
-            const float y0 = y_map.at<float>(v, u);
-
-            std::vector<float> nz_candidates;
-            nz_candidates.reserve(8);
-            for (int dv = -1; dv <= 1; ++dv)
-            {
-                for (int du = -1; du <= 1; ++du)
-                {
-                    if (dv == 0 && du == 0)
-                    {
-                        continue;
-                    }
-                    const int vv = v + dv;
-                    const int uu = u + du;
-                    const float z1 = z_map.at<float>(vv, uu);
-                    if (!isValidDepthValue(z1))
-                    {
-                        continue;
-                    }
-
-                    const float dz = z0 - z1;
-                    if (std::abs(dz) < 1e-6f)
-                    {
-                        continue;
-                    }
-
-                    const float x1 = x_map.at<float>(vv, uu);
-                    const float y1 = y_map.at<float>(vv, uu);
-                    const float nz = -(nx * (x0 - x1) + ny * (y0 - y1)) / dz;
-                    if (std::isfinite(nz) && nz <= 0.0f)
-                    {
-                        nz_candidates.push_back(nz);
-                    }
-                }
-            }
-
-            if (nz_candidates.empty())
-            {
-                continue;
-            }
-
-            std::sort(nz_candidates.begin(), nz_candidates.end());
-            float nz = 0.0f;
-            const size_t n = nz_candidates.size();
-            if ((n % 2) == 0)
-            {
-                nz = 0.5f * (nz_candidates[n / 2 - 1] + nz_candidates[n / 2]);
-            }
-            else
-            {
-                nz = nz_candidates[n / 2];
-            }
-
-            cv::Vec3f nvec(nx, ny, nz);
-            const float mag = cv::norm(nvec);
-            if (!(mag > 1e-8f))
-            {
-                continue;
-            }
-            nvec /= mag;
-            if (nvec[2] < 0.0f)
-            {
-                nvec = -nvec;
-            }
-            normals.at<cv::Vec3f>(v, u) = nvec;
-        }
-    }
-
-    return normals;
-}
-
-cv::Mat encodeNormalMapTo16U(const cv::Mat& normal_map, const cv::Mat& depth_reference)
-{
-    cv::Mat output = cv::Mat::zeros(normal_map.rows, normal_map.cols, CV_16UC3);
-
-    auto encode = [](float value) -> uint16_t {
-        const float scaled = std::clamp((value + 1.0f) * (65535.0f * 0.5f), 0.0f, 65535.0f);
-        return static_cast<uint16_t>(scaled);
-    };
-
-    for (int v = 0; v < normal_map.rows; ++v)
-    {
-        for (int u = 0; u < normal_map.cols; ++u)
-        {
-            if (!isValidDepthValue(depth_reference.at<float>(v, u)))
-            {
-                continue;
-            }
-
-            const cv::Vec3f n = normal_map.at<cv::Vec3f>(v, u);
-            if (!std::isfinite(n[0]) || !std::isfinite(n[1]) || !std::isfinite(n[2]))
-            {
-                continue;
-            }
-
-            cv::Vec<uint16_t, 3>& pix = output.at<cv::Vec<uint16_t, 3>>(v, u);
-            // BGR storage: keep Z in blue, Y in green, X in red for compatibility with existing visualizers.
-            pix[0] = encode(n[2]);
-            pix[1] = encode(n[1]);
-            pix[2] = encode(n[0]);
-        }
-    }
-
-    return output;
-}
-
 }  // namespace
 
 struct PixelPosition 
@@ -562,6 +372,108 @@ bool isRectFullyCovered(const cv::Rect& rect, const cv::Mat& covered_mask)
     }
     const int covered_pixels = cv::countNonZero(covered_mask(clipped));
     return covered_pixels == clipped.area();
+}
+
+cv::Mat computeNormalVisualizationFromDepth(const cv::Mat& depth_map,
+                                            double fx,
+                                            double fy,
+                                            double cx,
+                                            double cy)
+{
+    if (depth_map.empty() || depth_map.type() != CV_32FC1)
+    {
+        return cv::Mat();
+    }
+
+    cv::Mat depth_clean = depth_map.clone();
+    cv::patchNaNs(depth_clean, 0.0f);
+
+    const int width = depth_clean.cols;
+    const int height = depth_clean.rows;
+    if (width <= 0 || height <= 0)
+    {
+        return cv::Mat();
+    }
+
+    pcl::PointCloud<pcl::PointXYZ>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZ>());
+    cloud->width = static_cast<std::uint32_t>(width);
+    cloud->height = static_cast<std::uint32_t>(height);
+    cloud->is_dense = false;
+    cloud->points.resize(static_cast<size_t>(width) * static_cast<size_t>(height));
+
+    for (int v = 0; v < height; ++v)
+    {
+        for (int u = 0; u < width; ++u)
+        {
+            pcl::PointXYZ& point = cloud->points[static_cast<size_t>(v) * static_cast<size_t>(width) + static_cast<size_t>(u)];
+            const float depth = depth_clean.at<float>(v, u);
+            if (std::isfinite(depth) && depth > 0.0f)
+            {
+                point.x = static_cast<float>((static_cast<double>(u) - cx) * depth / fx);
+                point.y = static_cast<float>((static_cast<double>(v) - cy) * depth / fy);
+                point.z = depth;
+            }
+            else
+            {
+                point.x = std::numeric_limits<float>::quiet_NaN();
+                point.y = std::numeric_limits<float>::quiet_NaN();
+                point.z = std::numeric_limits<float>::quiet_NaN();
+            }
+        }
+    }
+
+    pcl::IntegralImageNormalEstimation<pcl::PointXYZ, pcl::Normal> normal_estimator;
+    normal_estimator.setNormalEstimationMethod(normal_estimator.AVERAGE_3D_GRADIENT);
+    normal_estimator.setNormalSmoothingSize(8.0f);
+    normal_estimator.setDepthDependentSmoothing(false);
+    normal_estimator.setMaxDepthChangeFactor(0.03f);
+    normal_estimator.setInputCloud(cloud);
+
+    pcl::PointCloud<pcl::Normal> normals;
+    normal_estimator.compute(normals);
+    if (normals.size() != cloud->size())
+    {
+        return cv::Mat();
+    }
+
+    cv::Mat normal_vis(height, width, CV_8UC3, cv::Scalar(127, 127, 255));
+    cv::Mat invalid_mask(height, width, CV_8U, cv::Scalar(255));
+    for (int v = 0; v < height; ++v)
+    {
+        for (int u = 0; u < width; ++u)
+        {
+            const pcl::Normal& normal = normals.points[static_cast<size_t>(v) * static_cast<size_t>(width) + static_cast<size_t>(u)];
+            if (!std::isfinite(normal.normal_x) || !std::isfinite(normal.normal_y) || !std::isfinite(normal.normal_z))
+            {
+                continue;
+            }
+
+            const auto to_u8 = [](float value) -> std::uint8_t {
+                const float mapped = std::clamp(value * 0.5f + 0.5f, 0.0f, 1.0f);
+                return static_cast<std::uint8_t>(std::lround(mapped * 255.0f));
+            };
+
+            normal_vis.at<cv::Vec3b>(v, u) = cv::Vec3b(
+                to_u8(normal.normal_x),
+                to_u8(normal.normal_y),
+                to_u8(normal.normal_z));
+            invalid_mask.at<std::uint8_t>(v, u) = 0;
+        }
+    }
+
+    // Fill invalid normal pixels to avoid black/empty seams at depth discontinuities.
+    if (cv::countNonZero(invalid_mask) > 0 && cv::countNonZero(invalid_mask) < (width * height))
+    {
+        std::vector<cv::Mat> channels;
+        cv::split(normal_vis, channels);
+        for (auto& ch : channels)
+        {
+            cv::inpaint(ch, invalid_mask, ch, 3.0, cv::INPAINT_TELEA);
+        }
+        cv::merge(channels, normal_vis);
+    }
+
+    return normal_vis;
 }
 
 std::vector<cv::Rect> buildQuadtreeLeavesLevelwise(const cv::Mat& edge_map,
@@ -910,19 +822,6 @@ void Dataset::addFrame(Frame& cur_frame)
             }
         }
 
-        const cv::Mat& depth_for_normals = !depth_for_edges.empty() ? depth_for_edges : depth_map;
-        if (!normal_output_dir_.empty() && !depth_for_normals.empty())
-        {
-            cv::Mat normal_map = estimateNormalsThreeFiltersMedianSobel(depth_for_normals, fx_, fy_, cx_, cy_);
-            if (!normal_map.empty())
-            {
-                cv::Mat normal_u16 = encodeNormalMapTo16U(normal_map, depth_for_normals);
-                const std::string normal_path = (fs::path(normal_output_dir_) /
-                                                 fs::path("normal_" + frame_id + ".png")).string();
-                cv::imwrite(normal_path, normal_u16);
-            }
-        }
-
         if (!depth_edge_output_dir_.empty() && !depth_for_edges.empty())
         {
             cv::Mat depth_clean = depth_for_edges.clone();
@@ -1000,6 +899,18 @@ void Dataset::addFrame(Frame& cur_frame)
         }
 
         const cv::Mat& depth_reference = !depth_for_edges.empty() ? depth_for_edges : depth_map;
+
+        if (!depth_reference.empty() && !normal_output_dir_.empty())
+        {
+            cv::Mat normal_vis = computeNormalVisualizationFromDepth(depth_reference, fx_, fy_, cx_, cy_);
+            if (!normal_vis.empty())
+            {
+                const std::string normal_path = (fs::path(normal_output_dir_) /
+                                                 fs::path("normal_" + frame_id + ".png")).string();
+                cv::imwrite(normal_path, normal_vis);
+            }
+        }
+
         auto tree_build_start = std::chrono::steady_clock::now();
         std::vector<cv::Rect> quadtree_leaves = buildTreeLeavesLevelwise(quadtree_edge_map,
                                           tree_max_leaves_,
