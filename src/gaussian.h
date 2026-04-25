@@ -74,6 +74,7 @@ public:
         select_every_k_frame_(prm.select_every_k_frame),
         max_keyframes_handled_(prm.max_keyframes_handled),
         depth_completion_(prm.depth_completion),
+                orient_gaussians_with_normals_(prm.orient_gaussians_with_normals),
             patch_size_(prm.patch_size), max_depth_(prm.max_depth),
         rgb_edge_canny_low_(prm.rgb_edge_canny_low),
         rgb_edge_canny_high_(prm.rgb_edge_canny_high),
@@ -173,6 +174,7 @@ public:
     int select_every_k_frame_;
     int max_keyframes_handled_;
     bool depth_completion_;
+    bool orient_gaussians_with_normals_;
     int patch_size_;
     double max_depth_;
     double rgb_edge_canny_low_;
@@ -194,6 +196,7 @@ public:
 
     Eigen::aligned_vector<Eigen::Vector3d> pointcloud_;
     Eigen::aligned_vector<Eigen::Vector3d> pointcolor_;
+    Eigen::aligned_vector<Eigen::Vector3d> pointnormal_;
     Eigen::aligned_vector<Eigen::Vector2d> pointleaf_size_;
     std::vector<float> pointdepth_;
     std::vector<uint8_t> pointsource_;
@@ -292,6 +295,7 @@ public:
     int skybox_points_num_;
     int skybox_radius_;
     double coverage_alpha_threshold_;
+    bool orient_gaussians_with_normals_;
 
 
     torch::Tensor xyz_;

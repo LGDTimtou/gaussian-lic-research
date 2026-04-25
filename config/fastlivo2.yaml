@@ -8,6 +8,7 @@ result_root: /tmp/gaussian_lic_results
 
 select_every_k_frame: 5
 depth_completion: true
+orient_gaussians_with_normals: false
 patch_size: 10
 max_depth: 20
 

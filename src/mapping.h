@@ -82,6 +82,8 @@ public:
         coverage_alpha_threshold = node["coverage_alpha_threshold"] ? node["coverage_alpha_threshold"].as<double>() : 0.1;
         initial_opacity = node["initial_opacity"] ? node["initial_opacity"].as<double>() : 0.1;
         splat_scale_multiplier = node["splat_scale_multiplier"] ? node["splat_scale_multiplier"].as<double>() : 0.9;
+        orient_gaussians_with_normals =
+            node["orient_gaussians_with_normals"] ? node["orient_gaussians_with_normals"].as<bool>() : false;
         if (height == 512 && width == 640) engine_path = pkg_path + "/ckpt/spnet_512_640.engine";
         if (height == 480 && width == 640) engine_path = pkg_path + "/ckpt/spnet_480_640.engine";
 
@@ -138,6 +140,7 @@ public:
     double coverage_alpha_threshold;
     double initial_opacity;
     double splat_scale_multiplier;
+    bool orient_gaussians_with_normals;
     std::string engine_path;
 
     /// gaussian

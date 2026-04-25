@@ -91,11 +91,16 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"coverage_alpha_threshold\": " << std::setprecision(6) << prm.coverage_alpha_threshold << ",\n";
     ofs << "    \"initial_opacity\": " << std::setprecision(6) << prm.initial_opacity << ",\n";
     ofs << "    \"splat_scale_multiplier\": " << std::setprecision(6) << prm.splat_scale_multiplier << ",\n";
+    ofs << "    \"orient_gaussians_with_normals\": " << (prm.orient_gaussians_with_normals ? "true" : "false") << ",\n";
     ofs << "    \"scaling_lr\": " << std::setprecision(6) << prm.scaling_lr << ",\n";
     ofs << "    \"optimize_depth\": " << (prm.optimize_depth ? "true" : "false") << ",\n";
     ofs << "    \"enable_optimization\": " << (prm.enable_optimization ? "true" : "false") << ",\n";
     ofs << "    \"optimization_max_iters\": " << prm.optimization_max_iters << ",\n";
     ofs << "    \"lambda_depth\": " << std::setprecision(6) << prm.lambda_depth << "\n";
+    ofs << "  },\n";
+    ofs << "  \"placement\": {\n";
+    ofs << "    \"oriented_with_normals\": "
+        << (prm.orient_gaussians_with_normals ? "true" : "false") << "\n";
     ofs << "  },\n";
     const double optimization_breakdown_sum = gaussians->t_forward_ +
                                               gaussians->t_backward_ +
@@ -331,6 +336,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     run_folder_name += "_rgb-" + std::to_string(static_cast<int>(prm.rgb_edge_canny_low)) + "-" + std::to_string(static_cast<int>(prm.rgb_edge_canny_high));
     run_folder_name += "_tree-" + prm.tree_type;
     run_folder_name += "_leaves-" + std::to_string(prm.tree_max_leaves);
+    run_folder_name += prm.orient_gaussians_with_normals ? "_normals-on" : "_normals-off";
     {
         std::ostringstream coverage_ss;
         coverage_ss << std::fixed << std::setprecision(2) << prm.coverage_alpha_threshold;
