@@ -270,6 +270,7 @@ bool shouldSaveSnapshot(int frame_optimization_count)
 }
 
 void saveIntermediateSnapshot(const std::string& intermediate_output_root,
+                              bool save_snapshot_images,
                               const std::shared_ptr<Camera>& viewpoint_cam,
                               const torch::Tensor& rendered_image,
                               const torch::Tensor& gt_image,
@@ -285,16 +286,15 @@ void saveIntermediateSnapshot(const std::string& intermediate_output_root,
     }
 
     const std::string frame_name = removeExtension(viewpoint_cam->image_name_);
+    const bool write_images = save_snapshot_images;
     const fs::path frame_dir = fs::path(intermediate_output_root) / fs::path(frame_name);
-    fs::create_directories(frame_dir);
+    if (write_images)
+    {
+        fs::create_directories(frame_dir);
+    }
 
     const int H = rendered_image.size(1);
     const int W = rendered_image.size(2);
-
-    torch::Tensor render_cpu = rendered_image.to(torch::kCPU).permute({1, 2, 0}).contiguous();
-    render_cpu = render_cpu.mul(255).clamp(0, 255).to(torch::kU8);
-    cv::Mat render_img(H, W, CV_8UC3, render_cpu.data_ptr<uint8_t>());
-    cv::cvtColor(render_img, render_img, cv::COLOR_RGB2BGR);
 
     std::string snapshot_name;
     std::string render_name;
@@ -310,23 +310,38 @@ void saveIntermediateSnapshot(const std::string& intermediate_output_root,
         snapshot_name = snapshot_ss.str();
         render_name = "render_" + snapshot_name + ".png";
     }
-    cv::imwrite((frame_dir / fs::path(render_name)).string(), render_img);
 
-    const fs::path gt_path = frame_dir / fs::path("gt.png");
-    if (!fs::exists(gt_path))
+    if (write_images)
     {
-        torch::Tensor gt_cpu = gt_image.to(torch::kCPU).permute({1, 2, 0}).contiguous();
-        gt_cpu = gt_cpu.mul(255).clamp(0, 255).to(torch::kU8);
-        cv::Mat gt_img(H, W, CV_8UC3, gt_cpu.data_ptr<uint8_t>());
-        cv::cvtColor(gt_img, gt_img, cv::COLOR_RGB2BGR);
-        cv::imwrite(gt_path.string(), gt_img);
+        torch::Tensor render_cpu = rendered_image.to(torch::kCPU).permute({1, 2, 0}).contiguous();
+        render_cpu = render_cpu.mul(255).clamp(0, 255).to(torch::kU8);
+        cv::Mat render_img(H, W, CV_8UC3, render_cpu.data_ptr<uint8_t>());
+        cv::cvtColor(render_img, render_img, cv::COLOR_RGB2BGR);
+        cv::imwrite((frame_dir / fs::path(render_name)).string(), render_img);
     }
 
-    const std::string gt_rel_path = frame_name + "/gt.png";
+    std::string gt_rel_path;
+    if (write_images)
+    {
+        const fs::path gt_path = frame_dir / fs::path("gt.png");
+        if (!fs::exists(gt_path))
+        {
+            torch::Tensor gt_cpu = gt_image.to(torch::kCPU).permute({1, 2, 0}).contiguous();
+            gt_cpu = gt_cpu.mul(255).clamp(0, 255).to(torch::kU8);
+            cv::Mat gt_img(H, W, CV_8UC3, gt_cpu.data_ptr<uint8_t>());
+            cv::cvtColor(gt_img, gt_img, cv::COLOR_RGB2BGR);
+            cv::imwrite(gt_path.string(), gt_img);
+        }
+        gt_rel_path = frame_name + "/gt.png";
+    }
+    else
+    {
+        gt_rel_path = "";
+    }
     SnapshotEntry snapshot;
     snapshot.snapshot_name = snapshot_name;
     snapshot.optimization_count = frame_optimization_count;
-    snapshot.render_image = frame_name + "/" + render_name;
+    snapshot.render_image = write_images ? frame_name + "/" + render_name : "";
     snapshot.psnr = psnr;
     snapshot.ssim = ssim;
     snapshot.lpips = lpips;
@@ -955,6 +970,7 @@ GaussianModel::GaussianModel(const Params& prm)
     lambda_depth_ = prm.lambda_depth;
     iteration_decay_ = prm.iteration_decay;
     optimization_max_iters_ = prm.optimization_max_iters;
+    save_snapshot_images_ = prm.save_snapshot_images;
 
     apply_exposure_ = prm.apply_exposure;
     exposure_lr_ = prm.exposure_lr;
@@ -1607,6 +1623,7 @@ void decayOptList(int max_iters, const int train_camera_num,
 double optimize(const std::shared_ptr<Dataset>& dataset,
                 std::shared_ptr<GaussianModel>& pc,
                 const std::string& intermediate_output_root,
+                bool save_snapshot_images,
                 const std::string& lpips_path)
 {
     pc->t_start_ = std::chrono::steady_clock::now();
@@ -1678,6 +1695,7 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
             double ssim = loss_utils::ssim(rendered_image_snapshot, gt_image_snapshot).item<double>();
             double lpips = computeLpips(rendered_image_snapshot, gt_image_snapshot, lpips_path);
             saveIntermediateSnapshot(intermediate_output_root,
+                                     pc->save_snapshot_images_,
                                      viewpoint_cam,
                                      rendered_image_snapshot,
                                      gt_image_snapshot,
@@ -1731,6 +1749,7 @@ double optimize(const std::shared_ptr<Dataset>& dataset,
             double lpips = computeLpips(rendered_image_snapshot, gt_image_snapshot, lpips_path);
 
             saveIntermediateSnapshot(intermediate_output_root,
+                                     pc->save_snapshot_images_,
                                      viewpoint_cam,
                                      rendered_image_snapshot,
                                      gt_image_snapshot,

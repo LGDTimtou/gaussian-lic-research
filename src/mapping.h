@@ -105,6 +105,8 @@ public:
         optimization_max_iters = node["optimization_max_iters"] ? node["optimization_max_iters"].as<int>() : 100;
         enable_optimization_snapshots =
             node["enable_optimization_snapshots"] ? node["enable_optimization_snapshots"].as<bool>() : true;
+        save_snapshot_images =
+            node["save_snapshot_images"] ? node["save_snapshot_images"].as<bool>() : true;
 
         apply_exposure = node["apply_exposure"].as<bool>();
         exposure_lr = node["exposure_lr"].as<double>();
@@ -158,6 +160,7 @@ public:
     bool enable_optimization;
     int optimization_max_iters;
     bool enable_optimization_snapshots;
+    bool save_snapshot_images;
 
     bool apply_exposure;
     double exposure_lr;

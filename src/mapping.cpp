@@ -475,6 +475,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
             double updated_num = optimize(dataset,
                                           gaussians,
                                           optimization_snapshots_dir,
+                                          gaussians->save_snapshot_images_,
                                           lpips_path);
             torch::cuda::synchronize();
             t_end = std::chrono::steady_clock::now();

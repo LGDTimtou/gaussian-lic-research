@@ -275,6 +275,7 @@ public:
     double lambda_depth_;
     bool iteration_decay_;
     int optimization_max_iters_;
+    bool save_snapshot_images_;
     std::unordered_map<std::string, int> frame_optimization_counts_;
 
     bool apply_exposure_;
@@ -327,6 +328,7 @@ void extend(const std::shared_ptr<Dataset>& dataset, std::shared_ptr<GaussianMod
 double optimize(const std::shared_ptr<Dataset>& dataset,
                 std::shared_ptr<GaussianModel>& pc,
                 const std::string& intermediate_output_root,
+                bool save_snapshot_images,
                 const std::string& lpips_path);
 EvalMetrics evaluateVisualQuality(const std::shared_ptr<Dataset>& dataset,
                                   std::shared_ptr<GaussianModel>& pc,
