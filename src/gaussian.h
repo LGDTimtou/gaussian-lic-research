@@ -94,6 +94,14 @@ public:
             std::filesystem::create_directories(depth_output_dir_);
         }
     }
+    void setNormalOutputDir(const std::string& normal_output_dir)
+    {
+        normal_output_dir_ = normal_output_dir;
+        if (!normal_output_dir_.empty())
+        {
+            std::filesystem::create_directories(normal_output_dir_);
+        }
+    }
     void setEdgeOutputDirs(const std::string& rgb_edge_output_dir,
                            const std::string& depth_edge_output_dir,
                            const std::string& combined_edge_output_dir)
@@ -197,6 +205,7 @@ public:
     DepthCompleter depth_completer_;
 
     std::string depth_output_dir_;
+    std::string normal_output_dir_;
     std::string rgb_edge_output_dir_;
     std::string depth_edge_output_dir_;
     std::string combined_edge_output_dir_;
