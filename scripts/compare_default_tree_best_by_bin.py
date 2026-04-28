@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare default runs to tree_benchmark runs by Gaussian-count range."""
+"""Compare default runs to tree_benchmark_no_opt_snapshots runs by Gaussian-count range."""
 
 import json
 from pathlib import Path
@@ -11,7 +11,7 @@ import pandas as pd
 
 RESULTS_ROOT = Path.home() / "Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten"
 DEFAULT_ROOT = RESULTS_ROOT / "default"
-TREE_ROOT = RESULTS_ROOT / "tree_benchmark"
+TREE_ROOT = RESULTS_ROOT / "tree_benchmark_no_opt_snapshots"
 OUTPUT_DIR = Path(__file__).resolve().parent / "compare_output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -61,7 +61,7 @@ def load_runs(root: Path, source_name: str) -> pd.DataFrame:
             "params": format_params({}),
         }
 
-        if source_name == "tree_benchmark":
+        if source_name == "tree_benchmark_no_opt_snapshots":
             params = data.get("parameters", {})
             folder_name = data.get("paths", {}).get("run_folder_name", p.parent.name)
             record["folder_name"] = folder_name
@@ -279,7 +279,7 @@ def save_comparison_text_report(comparison: pd.DataFrame, output_file: Path) -> 
 
 def main() -> None:
     df_default = load_runs(DEFAULT_ROOT, "default")
-    df_tree = load_runs(TREE_ROOT, "tree_benchmark")
+    df_tree = load_runs(TREE_ROOT, "tree_benchmark_no_opt_snapshots")
 
     if df_default.empty:
         print(f"No default runs found in {DEFAULT_ROOT}")
@@ -290,7 +290,7 @@ def main() -> None:
 
     comparison = find_best_tree_within_range(df_default, df_tree, alpha=0.10)
 
-    print("Default vs tree_benchmark best-by-10%-gaussian-range comparison")
+    print("Default vs tree_benchmark_no_opt_snapshots best-by-10%-gaussian-range comparison")
     print("---")
     for row in comparison.itertuples(index=False):
         print(f"Default run: {row.default_folder}")

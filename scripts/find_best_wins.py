@@ -5,7 +5,7 @@ import pandas as pd
 import numpy as np
 
 DEFAULT_ROOT = Path.home() / "Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/default"
-TREE_ROOT = Path.home() / "Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/tree_benchmark"
+TREE_ROOT = Path.home() / "Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/tree_benchmark_no_opt_snapshots"
 OLD_REPORT = Path.home() / "catkin_gaussian_loam/src/Gaussian-LIC/scripts/viz_output_old/01_good_setups_report.txt"
 
 def load_default_runs():

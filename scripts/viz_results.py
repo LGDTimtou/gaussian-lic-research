@@ -12,7 +12,7 @@ import pandas as pd
 import seaborn as sns
 
 # Configuration - edit these constants
-RESULTS_ROOT = Path.home() / "Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/tree_benchmark"
+RESULTS_ROOT = Path.home() / "Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/tree_benchmark_no_opt_snapshots"
 OUTPUT_DIR = Path.home() / "catkin_gaussian_loam/src/Gaussian-LIC/scripts/viz_output"
 
 # Metrics to visualize
