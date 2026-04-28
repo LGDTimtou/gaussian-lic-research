@@ -23,6 +23,7 @@ PARAM_GRID_LOAM = {
     "tree_max_leaves": [1000, 2500, 5000, 10000, 25000, 50000],
     "tree_type": ["quadtree", "kdtree"],
     "coverage_alpha_threshold": [0.5, 0.7, 0.9],
+    "orient_gaussians_with_normals": [True, False],
 }
 
 PARAM_GRID_ORIG = {

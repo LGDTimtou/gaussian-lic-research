@@ -1,0 +1,28 @@
+Good setups report
+A run is marked good when it is on the Pareto frontier: no run with fewer gaussians has higher PSNR.
+
+Total runs: 90
+Good runs: 22
+
+GOOD | PSNR=20.895 | Gaussians=24,294 | tree=kdtree | leaves=1000 | rgb=30-90 | cov=0.50 | op=1.00
+GOOD | PSNR=21.780 | Gaussians=27,742 | tree=quadtree | leaves=1000 | rgb=30-90 | cov=0.50 | op=0.50
+GOOD | PSNR=21.833 | Gaussians=28,113 | tree=kdtree | leaves=1000 | rgb=30-90 | cov=0.50 | op=0.50
+GOOD | PSNR=22.269 | Gaussians=32,090 | tree=quadtree | leaves=1000 | rgb=30-90 | cov=0.50 | op=0.70
+GOOD | PSNR=22.444 | Gaussians=42,448 | tree=kdtree | leaves=1000 | rgb=30-90 | cov=0.70 | op=1.00
+GOOD | PSNR=22.855 | Gaussians=43,217 | tree=kdtree | leaves=1000 | rgb=30-90 | cov=0.70 | op=0.70
+GOOD | PSNR=22.899 | Gaussians=47,475 | tree=quadtree | leaves=1000 | rgb=30-90 | cov=0.90 | op=1.00
+GOOD | PSNR=23.482 | Gaussians=56,810 | tree=quadtree | leaves=1000 | rgb=30-90 | cov=0.90 | op=0.50
+GOOD | PSNR=23.637 | Gaussians=56,816 | tree=quadtree | leaves=1000 | rgb=30-90 | cov=0.90 | op=0.70
+GOOD | PSNR=23.698 | Gaussians=124,708 | tree=quadtree | leaves=5000 | rgb=30-90 | cov=0.70 | op=0.50
+GOOD | PSNR=23.759 | Gaussians=127,270 | tree=quadtree | leaves=5000 | rgb=30-90 | cov=0.70 | op=0.70
+GOOD | PSNR=24.073 | Gaussians=136,736 | tree=quadtree | leaves=2500 | rgb=30-90 | cov=0.90 | op=0.70
+GOOD | PSNR=24.092 | Gaussians=151,646 | tree=quadtree | leaves=2500 | rgb=30-90 | cov=0.90 | op=0.50
+GOOD | PSNR=24.201 | Gaussians=164,285 | tree=kdtree | leaves=2500 | rgb=30-90 | cov=0.90 | op=0.50
+GOOD | PSNR=24.390 | Gaussians=268,667 | tree=quadtree | leaves=5000 | rgb=30-90 | cov=0.90 | op=0.70
+GOOD | PSNR=24.446 | Gaussians=270,780 | tree=quadtree | leaves=5000 | rgb=30-90 | cov=0.90 | op=0.50
+GOOD | PSNR=24.472 | Gaussians=364,933 | tree=quadtree | leaves=10000 | rgb=30-90 | cov=0.90 | op=0.70
+GOOD | PSNR=24.474 | Gaussians=377,977 | tree=kdtree | leaves=10000 | rgb=30-90 | cov=0.90 | op=0.70
+GOOD | PSNR=24.561 | Gaussians=409,256 | tree=kdtree | leaves=10000 | rgb=30-90 | cov=0.90 | op=0.50
+GOOD | PSNR=24.697 | Gaussians=414,641 | tree=quadtree | leaves=10000 | rgb=30-90 | cov=0.90 | op=0.50
+GOOD | PSNR=24.700 | Gaussians=521,648 | tree=quadtree | leaves=20000 | rgb=30-90 | cov=0.90 | op=0.70
+GOOD | PSNR=24.825 | Gaussians=580,780 | tree=quadtree | leaves=20000 | rgb=30-90 | cov=0.90 | op=0.50

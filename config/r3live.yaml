@@ -6,7 +6,7 @@ cx: 320.3404
 cy: 259.1696
 result_root: /home/ticoucke/Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/tree_benchmark
 select_every_k_frame: 5
-max_keyframes_handled: 1
+max_keyframes_handled: -1
 initial_opacity: 0.7
 splat_scale_multiplier: 1
 orient_gaussians_with_normals: false
@@ -36,7 +36,7 @@ optimize_depth: true
 lambda_depth: 0.005
 iteration_decay: true
 optimization_max_iters: 100
-enable_optimization: false
+enable_optimization: true
 enable_optimization_snapshots: true
 save_snapshot_images: false
 apply_exposure: false

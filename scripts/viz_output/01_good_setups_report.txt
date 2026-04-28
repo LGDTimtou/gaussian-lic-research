@@ -1,28 +1,42 @@
 Good setups report
 A run is marked good when it is on the Pareto frontier: no run with fewer gaussians has higher PSNR.
 
-Total runs: 90
-Good runs: 22
+Total runs: 648
+Good runs: 36
 
-GOOD | PSNR=20.895 | Gaussians=24,294 | tree=kdtree | leaves=1000 | rgb=30-90 | cov=0.50 | op=1.00
-GOOD | PSNR=21.780 | Gaussians=27,742 | tree=quadtree | leaves=1000 | rgb=30-90 | cov=0.50 | op=0.50
-GOOD | PSNR=21.833 | Gaussians=28,113 | tree=kdtree | leaves=1000 | rgb=30-90 | cov=0.50 | op=0.50
-GOOD | PSNR=22.269 | Gaussians=32,090 | tree=quadtree | leaves=1000 | rgb=30-90 | cov=0.50 | op=0.70
-GOOD | PSNR=22.444 | Gaussians=42,448 | tree=kdtree | leaves=1000 | rgb=30-90 | cov=0.70 | op=1.00
-GOOD | PSNR=22.855 | Gaussians=43,217 | tree=kdtree | leaves=1000 | rgb=30-90 | cov=0.70 | op=0.70
-GOOD | PSNR=22.899 | Gaussians=47,475 | tree=quadtree | leaves=1000 | rgb=30-90 | cov=0.90 | op=1.00
-GOOD | PSNR=23.482 | Gaussians=56,810 | tree=quadtree | leaves=1000 | rgb=30-90 | cov=0.90 | op=0.50
-GOOD | PSNR=23.637 | Gaussians=56,816 | tree=quadtree | leaves=1000 | rgb=30-90 | cov=0.90 | op=0.70
-GOOD | PSNR=23.698 | Gaussians=124,708 | tree=quadtree | leaves=5000 | rgb=30-90 | cov=0.70 | op=0.50
-GOOD | PSNR=23.759 | Gaussians=127,270 | tree=quadtree | leaves=5000 | rgb=30-90 | cov=0.70 | op=0.70
-GOOD | PSNR=24.073 | Gaussians=136,736 | tree=quadtree | leaves=2500 | rgb=30-90 | cov=0.90 | op=0.70
-GOOD | PSNR=24.092 | Gaussians=151,646 | tree=quadtree | leaves=2500 | rgb=30-90 | cov=0.90 | op=0.50
-GOOD | PSNR=24.201 | Gaussians=164,285 | tree=kdtree | leaves=2500 | rgb=30-90 | cov=0.90 | op=0.50
-GOOD | PSNR=24.390 | Gaussians=268,667 | tree=quadtree | leaves=5000 | rgb=30-90 | cov=0.90 | op=0.70
-GOOD | PSNR=24.446 | Gaussians=270,780 | tree=quadtree | leaves=5000 | rgb=30-90 | cov=0.90 | op=0.50
-GOOD | PSNR=24.472 | Gaussians=364,933 | tree=quadtree | leaves=10000 | rgb=30-90 | cov=0.90 | op=0.70
-GOOD | PSNR=24.474 | Gaussians=377,977 | tree=kdtree | leaves=10000 | rgb=30-90 | cov=0.90 | op=0.70
-GOOD | PSNR=24.561 | Gaussians=409,256 | tree=kdtree | leaves=10000 | rgb=30-90 | cov=0.90 | op=0.50
-GOOD | PSNR=24.697 | Gaussians=414,641 | tree=quadtree | leaves=10000 | rgb=30-90 | cov=0.90 | op=0.50
-GOOD | PSNR=24.700 | Gaussians=521,648 | tree=quadtree | leaves=20000 | rgb=30-90 | cov=0.90 | op=0.70
-GOOD | PSNR=24.825 | Gaussians=580,780 | tree=quadtree | leaves=20000 | rgb=30-90 | cov=0.90 | op=0.50
+GOOD | PSNR=21.455 | Gaussians=24,386 | tree=quadtree | leaves=1000 | rgb=50-150 | cov=0.50 | op=1.00
+GOOD | PSNR=21.988 | Gaussians=26,561 | tree=quadtree | leaves=1000 | rgb=50-150 | cov=0.50 | op=0.70
+GOOD | PSNR=22.016 | Gaussians=30,842 | tree=quadtree | leaves=1000 | rgb=50-150 | cov=0.70 | op=1.00
+GOOD | PSNR=22.114 | Gaussians=31,243 | tree=kdtree | leaves=1000 | rgb=50-150 | cov=0.50 | op=0.70
+GOOD | PSNR=22.321 | Gaussians=31,809 | tree=kdtree | leaves=1000 | rgb=50-150 | cov=0.50 | op=0.50
+GOOD | PSNR=22.394 | Gaussians=34,159 | tree=kdtree | leaves=1000 | rgb=50-150 | cov=0.50 | op=0.50
+GOOD | PSNR=22.430 | Gaussians=37,132 | tree=quadtree | leaves=1000 | rgb=30-90 | cov=0.50 | op=0.70
+GOOD | PSNR=22.559 | Gaussians=39,902 | tree=kdtree | leaves=1000 | rgb=50-150 | cov=0.70 | op=0.70
+GOOD | PSNR=22.999 | Gaussians=46,820 | tree=quadtree | leaves=1000 | rgb=50-150 | cov=0.90 | op=1.00
+GOOD | PSNR=23.008 | Gaussians=52,373 | tree=kdtree | leaves=1000 | rgb=30-90 | cov=0.70 | op=0.70
+GOOD | PSNR=23.025 | Gaussians=54,772 | tree=quadtree | leaves=1000 | rgb=10-30 | cov=0.70 | op=0.70
+GOOD | PSNR=23.115 | Gaussians=56,434 | tree=quadtree | leaves=1000 | rgb=50-150 | cov=0.90 | op=0.70
+GOOD | PSNR=23.451 | Gaussians=57,412 | tree=quadtree | leaves=1000 | rgb=50-150 | cov=0.90 | op=0.70
+GOOD | PSNR=23.521 | Gaussians=57,785 | tree=quadtree | leaves=1000 | rgb=30-90 | cov=0.90 | op=0.70
+GOOD | PSNR=23.532 | Gaussians=65,320 | tree=kdtree | leaves=1000 | rgb=30-90 | cov=0.90 | op=0.70
+GOOD | PSNR=23.612 | Gaussians=66,906 | tree=kdtree | leaves=1000 | rgb=30-90 | cov=0.90 | op=0.50
+GOOD | PSNR=23.661 | Gaussians=135,680 | tree=kdtree | leaves=5000 | rgb=50-150 | cov=0.70 | op=0.70
+GOOD | PSNR=23.781 | Gaussians=137,154 | tree=quadtree | leaves=5000 | rgb=30-90 | cov=0.70 | op=0.70
+GOOD | PSNR=23.925 | Gaussians=141,068 | tree=quadtree | leaves=2500 | rgb=50-150 | cov=0.90 | op=0.70
+GOOD | PSNR=24.104 | Gaussians=144,166 | tree=quadtree | leaves=2500 | rgb=50-150 | cov=0.90 | op=0.50
+GOOD | PSNR=24.131 | Gaussians=153,254 | tree=quadtree | leaves=2500 | rgb=30-90 | cov=0.90 | op=0.50
+GOOD | PSNR=24.160 | Gaussians=157,397 | tree=quadtree | leaves=2500 | rgb=10-30 | cov=0.90 | op=0.50
+GOOD | PSNR=24.232 | Gaussians=230,648 | tree=quadtree | leaves=5000 | rgb=50-150 | cov=0.90 | op=0.70
+GOOD | PSNR=24.237 | Gaussians=235,912 | tree=quadtree | leaves=5000 | rgb=50-150 | cov=0.90 | op=0.70
+GOOD | PSNR=24.265 | Gaussians=251,857 | tree=kdtree | leaves=5000 | rgb=50-150 | cov=0.90 | op=0.70
+GOOD | PSNR=24.296 | Gaussians=256,744 | tree=quadtree | leaves=5000 | rgb=50-150 | cov=0.90 | op=0.50
+GOOD | PSNR=24.369 | Gaussians=275,237 | tree=kdtree | leaves=5000 | rgb=50-150 | cov=0.90 | op=0.50
+GOOD | PSNR=24.375 | Gaussians=295,244 | tree=quadtree | leaves=5000 | rgb=10-30 | cov=0.90 | op=0.70
+GOOD | PSNR=24.411 | Gaussians=325,244 | tree=kdtree | leaves=10000 | rgb=50-150 | cov=0.90 | op=0.70
+GOOD | PSNR=24.504 | Gaussians=337,084 | tree=kdtree | leaves=5000 | rgb=10-30 | cov=0.90 | op=0.50
+GOOD | PSNR=24.556 | Gaussians=384,289 | tree=quadtree | leaves=10000 | rgb=50-150 | cov=0.90 | op=0.50
+GOOD | PSNR=24.686 | Gaussians=452,586 | tree=kdtree | leaves=10000 | rgb=30-90 | cov=0.90 | op=0.50
+GOOD | PSNR=24.716 | Gaussians=568,105 | tree=quadtree | leaves=25000 | rgb=50-150 | cov=0.90 | op=0.50
+GOOD | PSNR=24.738 | Gaussians=569,170 | tree=quadtree | leaves=25000 | rgb=50-150 | cov=0.90 | op=0.50
+GOOD | PSNR=24.802 | Gaussians=660,132 | tree=kdtree | leaves=25000 | rgb=30-90 | cov=0.90 | op=0.50
+GOOD | PSNR=24.855 | Gaussians=800,767 | tree=kdtree | leaves=25000 | rgb=10-30 | cov=0.90 | op=0.50
