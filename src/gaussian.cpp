@@ -914,7 +914,9 @@ void Dataset::addFrame(Frame& cur_frame)
 
     /// train & test
     int width = image_rgb.cols, height = image_rgb.rows;
-    if ((all_frame_num_ + 1) % select_every_k_frame_ == 0)
+    const bool keyframe_candidate = ((all_frame_num_ + 1) % select_every_k_frame_ == 0);
+    const bool is_selected_keyframe = keyframe_candidate && (!process_only_selected_frame_ || selected_frame_number_ < 0 || all_frame_num_ == selected_frame_number_);
+    if (is_selected_keyframe)
     {
         is_keyframe_current_ = true;
         std::shared_ptr<Camera> cam = std::make_shared<Camera>();

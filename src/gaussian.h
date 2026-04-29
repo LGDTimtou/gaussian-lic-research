@@ -82,7 +82,9 @@ public:
         depth_edge_canny_high_(prm.depth_edge_canny_high),
         tree_max_leaves_(prm.tree_max_leaves),
         tree_type_(prm.tree_type),
-                all_frame_num_(0), is_keyframe_current_(false),
+            all_frame_num_(0), is_keyframe_current_(false),
+            process_only_selected_frame_(prm.process_only_selected_frame),
+            selected_frame_number_(prm.selected_frame_number),
                 t_tree_build_(0.0), t_tree_overlay_(0.0), t_tree_total_(0.0),
         depth_completer_(prm.engine_path, prm.width, prm.height) {}
         
@@ -186,6 +188,8 @@ public:
 
     int all_frame_num_;
     bool is_keyframe_current_;
+    bool process_only_selected_frame_;
+    int selected_frame_number_;
 
     double t_tree_build_;
     double t_tree_overlay_;

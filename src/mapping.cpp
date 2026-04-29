@@ -496,6 +496,35 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
             std::cout << "\033[1;36m Optimization disabled\033[0m" << std::endl;
         }
 
+        if (prm.process_only_selected_frame && dataset->is_keyframe_current_ &&
+            prm.selected_frame_number >= 0 && dataset->all_frame_num_ - 1 == prm.selected_frame_number)
+        {
+            if (prm.enable_optimization && gaussians->is_init_ && !dataset->train_cameras_.empty())
+            {
+                const std::string& selected_frame_name = dataset->train_cameras_.back()->image_name_;
+                int& selected_frame_opt_count = gaussians->frame_optimization_counts_[selected_frame_name];
+                while (selected_frame_opt_count < prm.optimization_max_iters)
+                {
+                    std::cout << "\n    Continuing optimization on selected frame " << selected_frame_name
+                              << " (" << selected_frame_opt_count << "/" << prm.optimization_max_iters << ")" << std::endl;
+                    t_start = std::chrono::steady_clock::now();
+                    double updated_num = optimize(dataset,
+                                                  gaussians,
+                                                  optimization_snapshots_dir,
+                                                  gaussians->save_snapshot_images_,
+                                                  lpips_path);
+                    torch::cuda::synchronize();
+                    t_end = std::chrono::steady_clock::now();
+                    total_mapping_time += std::chrono::duration_cast<std::chrono::duration<double>>(t_end - t_start).count();
+                    std::cout << std::fixed << std::setprecision(2)
+                              << "\033[1;36m Update " << updated_num / 10000
+                              << "w GS per Iter \033[0m" << std::endl;
+                }
+            }
+            exit_flag = true;
+            break;
+        }
+
         if (dataset->max_keyframes_handled_ != -1 && handled_keyframe_num >= dataset->max_keyframes_handled_)
         {
             exit_flag = true;

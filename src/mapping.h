@@ -110,6 +110,9 @@ public:
         save_snapshot_images =
             node["save_snapshot_images"] ? node["save_snapshot_images"].as<bool>() : true;
 
+        process_only_selected_frame = node["process_only_selected_frame"] ? node["process_only_selected_frame"].as<bool>() : false;
+        selected_frame_number = node["selected_frame_number"] ? node["selected_frame_number"].as<int>() : -1;
+
         apply_exposure = node["apply_exposure"].as<bool>();
         exposure_lr = node["exposure_lr"].as<double>();
         skybox_points_num = node["skybox_points_num"].as<int>();
@@ -169,6 +172,8 @@ public:
     double exposure_lr;
     int skybox_points_num;
     int skybox_radius;
+    bool process_only_selected_frame;
+    int selected_frame_number;
 };
 
 struct Frame 
