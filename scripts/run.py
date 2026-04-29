@@ -19,27 +19,16 @@ CONFIG_PATHS = {
 # Edit these grids to test parameter sweeps for each workspace.
 # Each key must exist in r3live.yaml and each value must be a list.
 PARAM_GRID_LOAM = {
-    "initial_opacity": [0.5, 0.7, 1.0],
-    "tree_max_leaves": [1000, 2500, 5000, 10000, 25000, 50000],
-    "tree_type": ["quadtree", "kdtree"],
-    "coverage_alpha_threshold": [0.5, 0.7, 0.9],
-    "orient_gaussians_with_normals": [True, False],
+    "selected_frame_number": list(range(4, 530, 5))
 }
 
 PARAM_GRID_ORIG = {
-    "downsample_rate": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
-
+    "selected_frame_number": list(range(4, 530, 5))
 }
 
 # Coupled parameters: values inside one option stay linked together.
 # Example: keep x and y paired while still combining with the base param grid.
 COUPLED_PARAM_GROUPS = {
-    "group": [
-        {"rgb_edge_canny_low": 10, "rgb_edge_canny_high": 30},
-        {"rgb_edge_canny_low": 30, "rgb_edge_canny_high": 90},
-        {"rgb_edge_canny_low": 50, "rgb_edge_canny_high": 150},
-    ]
-    
 }
 
 GAUSSIAN_START_CMDS = {

@@ -961,6 +961,65 @@ void Dataset::addFrame(Frame& cur_frame)
                 std::string depth_path = (fs::path(depth_output_dir_) /
                                           fs::path("spnet_depth_" + depth_name_ss.str() + ".png")).string();
                 cv::imwrite(depth_path, completed_depth_mm);
+                
+                // Also save original Coco-LIC depth in the same format
+                cv::Mat coco_depth_mm;
+                depth_map.convertTo(coco_depth_mm, CV_16U, 1000.0);
+                std::string coco_depth_path = (fs::path(depth_output_dir_) /
+                                               fs::path("coco_depth_" + depth_name_ss.str() + ".png")).string();
+                cv::imwrite(coco_depth_path, coco_depth_mm);
+
+                // --- Save RGB (colorized) visualizations for human viewing ---
+                const cv::Mat coco_valid_mask = (depth_map > 0);
+
+                // SPNet completed depth visualization
+                {
+                    cv::Mat valid_mask = (completed_depth > 0);
+                    double minVal, maxVal;
+                    if (cv::countNonZero(valid_mask) > 0)
+                    {
+                        cv::minMaxLoc(completed_depth, &minVal, &maxVal, nullptr, nullptr, valid_mask);
+                        if (maxVal > minVal)
+                        {
+                            cv::Mat vis = completed_depth.clone();
+                            vis.setTo(0, ~valid_mask);
+                            vis = vis - static_cast<float>(minVal);
+                            vis = vis / static_cast<float>(maxVal - minVal);
+                            vis = vis * 255.0f;
+                            cv::Mat vis_u8;
+                            vis.convertTo(vis_u8, CV_8U);
+                            cv::applyColorMap(vis_u8, vis_u8, cv::COLORMAP_JET);
+                            vis_u8.setTo(cv::Scalar(0, 0, 0), ~valid_mask);
+                            std::string spnet_rgb_path = (fs::path(depth_output_dir_) /
+                                                          fs::path("spnet_depth_rgb_" + depth_name_ss.str() + ".png")).string();
+                            cv::imwrite(spnet_rgb_path, vis_u8);
+                        }
+                    }
+                }
+
+                // Coco-LIC original depth visualization (holes remain black)
+                {
+                    if (cv::countNonZero(coco_valid_mask) > 0)
+                    {
+                        double cmin, cmax;
+                        cv::minMaxLoc(depth_map, &cmin, &cmax, nullptr, nullptr, coco_valid_mask);
+                        if (cmax > cmin)
+                        {
+                            cv::Mat vis = depth_map.clone();
+                            vis.setTo(0, ~coco_valid_mask);
+                            vis = vis - static_cast<float>(cmin);
+                            vis = vis / static_cast<float>(cmax - cmin);
+                            vis = vis * 255.0f;
+                            cv::Mat vis_u8;
+                            vis.convertTo(vis_u8, CV_8U);
+                            cv::applyColorMap(vis_u8, vis_u8, cv::COLORMAP_JET);
+                            vis_u8.setTo(cv::Scalar(0, 0, 0), ~coco_valid_mask);
+                            std::string coco_rgb_path = (fs::path(depth_output_dir_) /
+                                                         fs::path("coco_depth_rgb_" + depth_name_ss.str() + ".png")).string();
+                            cv::imwrite(coco_rgb_path, vis_u8);
+                        }
+                    }
+                }
             }
 
             cv::Mat mask_known = depth_map > 0;  // 0/255 uint8
