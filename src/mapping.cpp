@@ -88,6 +88,7 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"rgb_edge_canny_low\": " << std::setprecision(6) << prm.rgb_edge_canny_low << ",\n";
     ofs << "    \"rgb_edge_canny_high\": " << std::setprecision(6) << prm.rgb_edge_canny_high << ",\n";
     ofs << "    \"tree_max_leaves\": " << prm.tree_max_leaves << ",\n";
+    ofs << "    \"tree_max_aspect_ratio\": " << std::setprecision(6) << prm.tree_max_aspect_ratio << ",\n";
     ofs << "    \"coverage_alpha_threshold\": " << std::setprecision(6) << prm.coverage_alpha_threshold << ",\n";
     ofs << "    \"initial_opacity\": " << std::setprecision(6) << prm.initial_opacity << ",\n";
     ofs << "    \"splat_scale_multiplier\": " << std::setprecision(6) << prm.splat_scale_multiplier << ",\n";

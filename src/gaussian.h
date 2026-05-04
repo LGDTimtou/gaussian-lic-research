@@ -82,6 +82,7 @@ public:
         depth_edge_canny_high_(prm.depth_edge_canny_high),
         tree_max_leaves_(prm.tree_max_leaves),
         tree_type_(prm.tree_type),
+        tree_max_aspect_ratio_(prm.tree_max_aspect_ratio),
             all_frame_num_(0), is_keyframe_current_(false),
             process_only_selected_frame_(prm.process_only_selected_frame),
             selected_frame_number_(prm.selected_frame_number),
@@ -185,6 +186,7 @@ public:
     double depth_edge_canny_high_;
     int tree_max_leaves_;
     std::string tree_type_;
+    double tree_max_aspect_ratio_;
 
     int all_frame_num_;
     bool is_keyframe_current_;

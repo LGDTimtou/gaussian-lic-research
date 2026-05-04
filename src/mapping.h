@@ -79,6 +79,7 @@ public:
         depth_edge_canny_high = node["depth_edge_canny_high"] ? node["depth_edge_canny_high"].as<double>() : 100.0;
         tree_max_leaves = node["tree_max_leaves"] ? node["tree_max_leaves"].as<int>() : 0;
         tree_type = node["tree_type"] ? node["tree_type"].as<std::string>() : "quadtree";
+        tree_max_aspect_ratio = node["tree_max_aspect_ratio"] ? node["tree_max_aspect_ratio"].as<double>() : 1.5;
         coverage_alpha_threshold = node["coverage_alpha_threshold"] ? node["coverage_alpha_threshold"].as<double>() : 0.1;
         initial_opacity = node["initial_opacity"] ? node["initial_opacity"].as<double>() : 0.1;
         splat_scale_multiplier = node["splat_scale_multiplier"] ? node["splat_scale_multiplier"].as<double>() : 0.9;
@@ -140,6 +141,7 @@ public:
     double depth_edge_canny_high;
     int tree_max_leaves;
     std::string tree_type;
+    double tree_max_aspect_ratio;
     double coverage_alpha_threshold;
     double initial_opacity;
     double splat_scale_multiplier;

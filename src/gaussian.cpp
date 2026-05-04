@@ -45,6 +45,70 @@ namespace fs = std::filesystem;
 
 namespace {
 
+bool violatesAspectRatio(const cv::Rect& rect, double max_aspect_ratio)
+{
+    if (max_aspect_ratio <= 0.0 || !std::isfinite(max_aspect_ratio))
+    {
+        return false;
+    }
+
+    const double width = static_cast<double>(rect.width);
+    const double height = static_cast<double>(rect.height);
+    return width > height * max_aspect_ratio || height > width * max_aspect_ratio;
+}
+
+int edgeCountInRect(const cv::Mat& edge_map, const cv::Rect& rect)
+{
+    return cv::countNonZero(edge_map(rect));
+}
+
+int edgeCountDifferenceForMidSplit(const cv::Mat& edge_map, const cv::Rect& rect, bool split_vertical)
+{
+    if (split_vertical)
+    {
+        const int w_left = rect.width / 2;
+        const int w_right = rect.width - w_left;
+        if (w_left <= 0 || w_right <= 0)
+        {
+            return -1;
+        }
+
+        const cv::Rect left(rect.x, rect.y, w_left, rect.height);
+        const cv::Rect right(rect.x + w_left, rect.y, w_right, rect.height);
+        return std::abs(edgeCountInRect(edge_map, left) - edgeCountInRect(edge_map, right));
+    }
+
+    const int h_top = rect.height / 2;
+    const int h_bottom = rect.height - h_top;
+    if (h_top <= 0 || h_bottom <= 0)
+    {
+        return -1;
+    }
+
+    const cv::Rect top(rect.x, rect.y, rect.width, h_top);
+    const cv::Rect bottom(rect.x, rect.y + h_top, rect.width, h_bottom);
+    return std::abs(edgeCountInRect(edge_map, top) - edgeCountInRect(edge_map, bottom));
+}
+
+bool chooseKdTreeSplitVertical(const cv::Mat& edge_map,
+                               const cv::Rect& rect,
+                               double max_aspect_ratio)
+{
+    if (violatesAspectRatio(rect, max_aspect_ratio))
+    {
+        return rect.width >= rect.height;
+    }
+
+    const int vertical_difference = edgeCountDifferenceForMidSplit(edge_map, rect, true);
+    const int horizontal_difference = edgeCountDifferenceForMidSplit(edge_map, rect, false);
+    if (vertical_difference != horizontal_difference)
+    {
+        return vertical_difference > horizontal_difference;
+    }
+
+    return rect.width >= rect.height;
+}
+
 struct SnapshotEntry
 {
     std::string snapshot_name;
@@ -727,7 +791,8 @@ std::vector<cv::Rect> buildQuadtreeLeavesLevelwise(const cv::Mat& edge_map,
 
 std::vector<cv::Rect> buildKdTreeLeavesLevelwise(const cv::Mat& edge_map,
                                                  int max_leaves,
-                                                 const cv::Mat& covered_mask)
+                                                 const cv::Mat& covered_mask,
+                                                 double max_aspect_ratio)
 {
     std::vector<cv::Rect> final_leaves;
     if (edge_map.empty() || edge_map.rows <= 0 || edge_map.cols <= 0)
@@ -769,7 +834,7 @@ std::vector<cv::Rect> buildKdTreeLeavesLevelwise(const cv::Mat& edge_map,
                 continue;
             }
 
-            const bool split_vertical = rect.width >= rect.height;
+            const bool split_vertical = chooseKdTreeSplitVertical(edge_map, rect, max_aspect_ratio);
             if ((split_vertical && rect.width < 4) || (!split_vertical && rect.height < 4))
             {
                 final_leaves.push_back(rect);
@@ -836,14 +901,15 @@ std::vector<cv::Rect> buildKdTreeLeavesLevelwise(const cv::Mat& edge_map,
 std::vector<cv::Rect> buildTreeLeavesLevelwise(const cv::Mat& edge_map,
                                                int max_leaves,
                                                const cv::Mat& covered_mask,
-                                               const std::string& tree_type)
+                                               const std::string& tree_type,
+                                               double max_aspect_ratio)
 {
     std::string normalized = tree_type;
     std::transform(normalized.begin(), normalized.end(), normalized.begin(),
                    [](unsigned char c){ return static_cast<char>(std::tolower(c)); });
     if (normalized == "kdtree" || normalized == "kd_tree" || normalized == "kd-tree")
     {
-        return buildKdTreeLeavesLevelwise(edge_map, max_leaves, covered_mask);
+        return buildKdTreeLeavesLevelwise(edge_map, max_leaves, covered_mask, max_aspect_ratio);
     }
     return buildQuadtreeLeavesLevelwise(edge_map, max_leaves, covered_mask);
 }
@@ -854,10 +920,15 @@ cv::Mat renderQuadtreeOverlay(const cv::Mat& rgb_u8,
                               int max_leaves,
                               const cv::Mat& covered_mask,
                               const std::string& tree_type,
+                              double max_aspect_ratio,
                               int& leaf_count)
 {
     cv::Mat overlay = rgb_u8.clone();
-    std::vector<cv::Rect> leaves = buildTreeLeavesLevelwise(edge_map, max_leaves, covered_mask, tree_type);
+    std::vector<cv::Rect> leaves = buildTreeLeavesLevelwise(edge_map,
+                                                            max_leaves,
+                                                            covered_mask,
+                                                            tree_type,
+                                                            max_aspect_ratio);
     leaf_count = static_cast<int>(leaves.size());
 
     cv::Mat boundary_mask = cv::Mat::zeros(edge_map.rows, edge_map.cols, CV_8U);
@@ -1130,7 +1201,8 @@ void Dataset::addFrame(Frame& cur_frame)
         std::vector<cv::Rect> quadtree_leaves = buildTreeLeavesLevelwise(quadtree_edge_map,
                                           tree_max_leaves_,
                                           coverage_mask_for_quadtree,
-                                          tree_type_);
+                                          tree_type_,
+                                          tree_max_aspect_ratio_);
         auto tree_build_end = std::chrono::steady_clock::now();
         const double tree_build_dt =
             std::chrono::duration_cast<std::chrono::duration<double>>(tree_build_end - tree_build_start).count();
@@ -1205,6 +1277,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                                  tree_max_leaves_,
                                                                  coverage_mask_for_quadtree,
                                                                  tree_type_,
+                                                                 tree_max_aspect_ratio_,
                                                                  combined_leaf_count);
                 auto tree_overlay_end = std::chrono::steady_clock::now();
                 const double tree_overlay_dt = std::chrono::duration_cast<std::chrono::duration<double>>(
@@ -1227,6 +1300,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                         tree_max_leaves_,
                                                         coverage_mask_for_quadtree,
                                                         tree_type_,
+                                                        tree_max_aspect_ratio_,
                                                         rgb_leaf_count);
             auto tree_overlay_end = std::chrono::steady_clock::now();
             const double tree_overlay_dt = std::chrono::duration_cast<std::chrono::duration<double>>(
@@ -1248,6 +1322,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                           tree_max_leaves_,
                                                           coverage_mask_for_quadtree,
                                                           tree_type_,
+                                                          tree_max_aspect_ratio_,
                                                           depth_leaf_count);
             auto tree_overlay_end = std::chrono::steady_clock::now();
             const double tree_overlay_dt = std::chrono::duration_cast<std::chrono::duration<double>>(

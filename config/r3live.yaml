@@ -7,7 +7,7 @@ cy: 259.1696
 result_root: /home/ticoucke/Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/tree_single_frame
 select_every_k_frame: 5
 max_keyframes_handled: -1
-initial_opacity: 1
+initial_opacity: 0.5
 splat_scale_multiplier: 1
 orient_gaussians_with_normals: false
 depth_completion: true
@@ -19,7 +19,8 @@ depth_edge_canny_low: 30
 depth_edge_canny_high: 100
 tree_max_leaves: 10000
 tree_type: kdtree
-coverage_alpha_threshold: 0.5
+tree_max_aspect_ratio: 1.5
+coverage_alpha_threshold: 0.9
 sh_degree: 3
 white_background: false
 random_background: false
@@ -37,10 +38,10 @@ lambda_depth: 0.005
 iteration_decay: true
 optimization_max_iters: 100
 enable_optimization: true
-process_only_selected_frame: true
+process_only_selected_frame: false
 selected_frame_number: 49
-enable_optimization_snapshots: true
-save_snapshot_images: true
+enable_optimization_snapshots: false
+save_snapshot_images: false
 apply_exposure: false
 exposure_lr: 0.001
 skybox_points_num: 0
