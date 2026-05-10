@@ -708,7 +708,8 @@ NormalMapData computeNormalMapDataFromDepth(const cv::Mat& depth_map,
 
 std::vector<cv::Rect> buildQuadtreeLeavesLevelwise(const cv::Mat& edge_map,
                                                    int max_leaves,
-                                                   const cv::Mat& covered_mask)
+                                                   const cv::Mat& covered_mask,
+                                                   int min_leaf_size)
 {
     std::vector<cv::Rect> final_leaves;
     if (edge_map.empty() || edge_map.rows <= 0 || edge_map.cols <= 0)
@@ -737,8 +738,8 @@ std::vector<cv::Rect> buildQuadtreeLeavesLevelwise(const cv::Mat& edge_map,
                 continue;
             }
 
-            // Keep at least a 2-pixel interior, i.e. minimum outer size 4x4.
-            if (rect.width < 4 || rect.height < 4)
+            // Keep at least a minimum outer size (configurable).
+            if (rect.width < min_leaf_size || rect.height < min_leaf_size)
             {
                 final_leaves.push_back(rect);
                 continue;
@@ -807,7 +808,8 @@ std::vector<cv::Rect> buildQuadtreeLeavesLevelwise(const cv::Mat& edge_map,
 std::vector<cv::Rect> buildKdTreeLeavesLevelwise(const cv::Mat& edge_map,
                                                  int max_leaves,
                                                  const cv::Mat& covered_mask,
-                                                 double max_aspect_ratio)
+                                                 double max_aspect_ratio,
+                                                 int min_leaf_size)
 {
     std::vector<cv::Rect> final_leaves;
     if (edge_map.empty() || edge_map.rows <= 0 || edge_map.cols <= 0)
@@ -850,7 +852,7 @@ std::vector<cv::Rect> buildKdTreeLeavesLevelwise(const cv::Mat& edge_map,
             }
 
             const bool split_vertical = chooseKdTreeSplitVertical(edge_map, rect, max_aspect_ratio);
-            if ((split_vertical && rect.width < 4) || (!split_vertical && rect.height < 4))
+            if ((split_vertical && rect.width < min_leaf_size) || (!split_vertical && rect.height < min_leaf_size))
             {
                 final_leaves.push_back(rect);
                 continue;
@@ -917,16 +919,17 @@ std::vector<cv::Rect> buildTreeLeavesLevelwise(const cv::Mat& edge_map,
                                                int max_leaves,
                                                const cv::Mat& covered_mask,
                                                const std::string& tree_type,
-                                               double max_aspect_ratio)
+                                               double max_aspect_ratio,
+                                               int min_leaf_size)
 {
     std::string normalized = tree_type;
     std::transform(normalized.begin(), normalized.end(), normalized.begin(),
                    [](unsigned char c){ return static_cast<char>(std::tolower(c)); });
     if (normalized == "kdtree" || normalized == "kd_tree" || normalized == "kd-tree")
     {
-        return buildKdTreeLeavesLevelwise(edge_map, max_leaves, covered_mask, max_aspect_ratio);
+        return buildKdTreeLeavesLevelwise(edge_map, max_leaves, covered_mask, max_aspect_ratio, min_leaf_size);
     }
-    return buildQuadtreeLeavesLevelwise(edge_map, max_leaves, covered_mask);
+    return buildQuadtreeLeavesLevelwise(edge_map, max_leaves, covered_mask, min_leaf_size);
 }
 
 cv::Mat renderQuadtreeOverlay(const cv::Mat& rgb_u8,
@@ -936,6 +939,7 @@ cv::Mat renderQuadtreeOverlay(const cv::Mat& rgb_u8,
                               const cv::Mat& covered_mask,
                               const std::string& tree_type,
                               double max_aspect_ratio,
+                              int min_leaf_size,
                               int& leaf_count)
 {
     cv::Mat overlay = rgb_u8.clone();
@@ -943,7 +947,8 @@ cv::Mat renderQuadtreeOverlay(const cv::Mat& rgb_u8,
                                                             max_leaves,
                                                             covered_mask,
                                                             tree_type,
-                                                            max_aspect_ratio);
+                                                            max_aspect_ratio,
+                                                            min_leaf_size);
     leaf_count = static_cast<int>(leaves.size());
 
     cv::Mat boundary_mask = cv::Mat::zeros(edge_map.rows, edge_map.cols, CV_8U);
@@ -972,6 +977,42 @@ cv::Mat renderQuadtreeOverlay(const cv::Mat& rgb_u8,
     }
 
     overlay.setTo(box_color, boundary_mask);
+    return overlay;
+}
+
+cv::Mat renderTreeFilteredOverlay(const cv::Mat& rgb_u8,
+                                  const std::vector<cv::Rect>& leaves,
+                                  const cv::Mat& covered_mask,
+                                  const cv::Scalar& used_color,
+                                  const cv::Scalar& filtered_color)
+{
+    cv::Mat overlay = rgb_u8.clone();
+
+    for (const auto& rect : leaves)
+    {
+        if (rect.width <= 0 || rect.height <= 0) continue;
+
+        const cv::Scalar color = isRectFullyCovered(rect, covered_mask) ? filtered_color : used_color;
+        const int x0 = rect.x;
+        const int y0 = rect.y;
+        const int x1 = rect.x + rect.width - 1;
+        const int y1 = rect.y + rect.height - 1;
+        if (x1 < x0 || y1 < y0) continue;
+
+        // Match tree-output style: 1-pixel borders. Draw right/bottom for each leaf
+        // and top/left only on the global image boundary to avoid double-thick lines.
+        cv::line(overlay, cv::Point(x1, y0), cv::Point(x1, y1), color, 1, cv::LINE_8);
+        cv::line(overlay, cv::Point(x0, y1), cv::Point(x1, y1), color, 1, cv::LINE_8);
+        if (y0 == 0)
+        {
+            cv::line(overlay, cv::Point(x0, y0), cv::Point(x1, y0), color, 1, cv::LINE_8);
+        }
+        if (x0 == 0)
+        {
+            cv::line(overlay, cv::Point(x0, y0), cv::Point(x0, y1), color, 1, cv::LINE_8);
+        }
+    }
+
     return overlay;
 }
 
@@ -1216,10 +1257,11 @@ void Dataset::addFrame(Frame& cur_frame)
 
         auto tree_build_start = std::chrono::steady_clock::now();
         std::vector<cv::Rect> quadtree_leaves = buildTreeLeavesLevelwise(quadtree_edge_map,
-                                          tree_max_leaves_,
-                                          coverage_mask_for_quadtree,
-                                          tree_type_,
-                                          tree_max_aspect_ratio_);
+                          tree_max_leaves_,
+                          coverage_mask_for_quadtree,
+                          tree_type_,
+                          tree_max_aspect_ratio_,
+                          this->tree_min_leaf_size_);
         auto tree_build_end = std::chrono::steady_clock::now();
         const double tree_build_dt =
             std::chrono::duration_cast<std::chrono::duration<double>>(tree_build_end - tree_build_start).count();
@@ -1295,6 +1337,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                                  coverage_mask_for_quadtree,
                                                                  tree_type_,
                                                                  tree_max_aspect_ratio_,
+                                                                 this->tree_min_leaf_size_,
                                                                  combined_leaf_count);
                 auto tree_overlay_end = std::chrono::steady_clock::now();
                 const double tree_overlay_dt = std::chrono::duration_cast<std::chrono::duration<double>>(
@@ -1304,6 +1347,15 @@ void Dataset::addFrame(Frame& cur_frame)
                 const std::string combined_tree_path = (fs::path(combined_tree_output_dir_) /
                                                         fs::path("tree_combined_" + frame_id + "_leaves-" + std::to_string(combined_leaf_count) + ".png")).string();
                 cv::imwrite(combined_tree_path, overlay_combined);
+                // also write filtered/used leaves overlay (red = filtered out, green = used)
+                cv::Mat filtered_overlay_combined = renderTreeFilteredOverlay(rgb_u8_for_overlay,
+                                                                              quadtree_leaves,
+                                                                              coverage_mask_for_quadtree,
+                                                                              cv::Scalar(0, 255, 0),
+                                                                              cv::Scalar(0, 0, 255));
+                const std::string combined_filtered_path = (fs::path(combined_tree_output_dir_) /
+                                                            fs::path("tree_combined_filtered_" + frame_id + "_leaves-" + std::to_string(quadtree_leaves.size()) + ".png")).string();
+                cv::imwrite(combined_filtered_path, filtered_overlay_combined);
             }
         }
 
@@ -1318,6 +1370,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                         coverage_mask_for_quadtree,
                                                         tree_type_,
                                                         tree_max_aspect_ratio_,
+                                                        this->tree_min_leaf_size_,
                                                         rgb_leaf_count);
             auto tree_overlay_end = std::chrono::steady_clock::now();
             const double tree_overlay_dt = std::chrono::duration_cast<std::chrono::duration<double>>(
@@ -1327,6 +1380,15 @@ void Dataset::addFrame(Frame& cur_frame)
             const std::string rgb_tree_path = (fs::path(rgb_tree_output_dir_) /
                                                fs::path("tree_rgb_" + frame_id + "_leaves-" + std::to_string(rgb_leaf_count) + ".png")).string();
             cv::imwrite(rgb_tree_path, overlay_rgb);
+                // filtered overlay for RGB trees
+                cv::Mat filtered_overlay_rgb = renderTreeFilteredOverlay(rgb_u8_for_overlay,
+                                                                                            quadtree_leaves,
+                                                                                            coverage_mask_for_quadtree,
+                                                                                            cv::Scalar(0, 255, 0),
+                                                                                            cv::Scalar(0, 0, 255));
+                const std::string rgb_filtered_path = (fs::path(rgb_tree_output_dir_) /
+                                                                    fs::path("tree_rgb_filtered_" + frame_id + "_leaves-" + std::to_string(quadtree_leaves.size()) + ".png")).string();
+                cv::imwrite(rgb_filtered_path, filtered_overlay_rgb);
         }
 
         if (!depth_tree_output_dir_.empty() && !depth_edges.empty())
@@ -1340,6 +1402,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                           coverage_mask_for_quadtree,
                                                           tree_type_,
                                                           tree_max_aspect_ratio_,
+                                                          this->tree_min_leaf_size_,
                                                           depth_leaf_count);
             auto tree_overlay_end = std::chrono::steady_clock::now();
             const double tree_overlay_dt = std::chrono::duration_cast<std::chrono::duration<double>>(
@@ -1349,6 +1412,15 @@ void Dataset::addFrame(Frame& cur_frame)
             const std::string depth_tree_path = (fs::path(depth_tree_output_dir_) /
                                                  fs::path("tree_depth_" + frame_id + "_leaves-" + std::to_string(depth_leaf_count) + ".png")).string();
             cv::imwrite(depth_tree_path, overlay_depth);
+                // filtered overlay for depth trees
+                cv::Mat filtered_overlay_depth = renderTreeFilteredOverlay(rgb_u8_for_overlay,
+                                                                                              quadtree_leaves,
+                                                                                              coverage_mask_for_quadtree,
+                                                                                              cv::Scalar(0, 255, 0),
+                                                                                              cv::Scalar(0, 0, 255));
+                const std::string depth_filtered_path = (fs::path(depth_tree_output_dir_) /
+                                                                      fs::path("tree_depth_filtered_" + frame_id + "_leaves-" + std::to_string(quadtree_leaves.size()) + ".png")).string();
+                cv::imwrite(depth_filtered_path, filtered_overlay_depth);
         }
 
         cam->original_image_ = tensor_utils::cvMat2TorchTensor_Float32(image_rgb, torch::kCPU, true);

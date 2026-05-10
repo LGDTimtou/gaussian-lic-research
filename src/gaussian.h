@@ -84,6 +84,7 @@ public:
         tree_type_(prm.tree_type),
         tree_max_aspect_ratio_(prm.tree_max_aspect_ratio),
         coverage_rect_threshold_(prm.coverage_rect_threshold),
+        tree_min_leaf_size_(prm.tree_min_leaf_size),
             all_frame_num_(0), is_keyframe_current_(false),
             process_only_selected_frame_(prm.process_only_selected_frame),
             selected_frame_number_(prm.selected_frame_number),
@@ -225,6 +226,7 @@ public:
     std::string coverage_output_dir_;
     cv::Mat current_coverage_mask_;
     double coverage_rect_threshold_;
+    int tree_min_leaf_size_;
 };
 
 

@@ -82,6 +82,7 @@ public:
         tree_max_aspect_ratio = node["tree_max_aspect_ratio"] ? node["tree_max_aspect_ratio"].as<double>() : 1.5;
         coverage_alpha_threshold = node["coverage_alpha_threshold"] ? node["coverage_alpha_threshold"].as<double>() : 0.1;
         coverage_rect_threshold = node["coverage_rect_threshold"] ? node["coverage_rect_threshold"].as<double>() : 1.0;
+        tree_min_leaf_size = node["tree_min_leaf_size"] ? node["tree_min_leaf_size"].as<int>() : 4;
         initial_opacity = node["initial_opacity"] ? node["initial_opacity"].as<double>() : 0.1;
         splat_scale_multiplier = node["splat_scale_multiplier"] ? node["splat_scale_multiplier"].as<double>() : 0.9;
         orient_gaussians_with_normals =
@@ -145,6 +146,7 @@ public:
     double tree_max_aspect_ratio;
     double coverage_alpha_threshold;
     double coverage_rect_threshold;
+    int tree_min_leaf_size;
     double initial_opacity;
     double splat_scale_multiplier;
     bool orient_gaussians_with_normals;
