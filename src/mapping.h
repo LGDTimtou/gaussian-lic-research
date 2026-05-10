@@ -81,6 +81,7 @@ public:
         tree_type = node["tree_type"] ? node["tree_type"].as<std::string>() : "quadtree";
         tree_max_aspect_ratio = node["tree_max_aspect_ratio"] ? node["tree_max_aspect_ratio"].as<double>() : 1.5;
         coverage_alpha_threshold = node["coverage_alpha_threshold"] ? node["coverage_alpha_threshold"].as<double>() : 0.1;
+        coverage_rect_threshold = node["coverage_rect_threshold"] ? node["coverage_rect_threshold"].as<double>() : 1.0;
         initial_opacity = node["initial_opacity"] ? node["initial_opacity"].as<double>() : 0.1;
         splat_scale_multiplier = node["splat_scale_multiplier"] ? node["splat_scale_multiplier"].as<double>() : 0.9;
         orient_gaussians_with_normals =
@@ -143,6 +144,7 @@ public:
     std::string tree_type;
     double tree_max_aspect_ratio;
     double coverage_alpha_threshold;
+    double coverage_rect_threshold;
     double initial_opacity;
     double splat_scale_multiplier;
     bool orient_gaussians_with_normals;

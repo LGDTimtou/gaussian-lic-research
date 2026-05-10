@@ -19,11 +19,14 @@ CONFIG_PATHS = {
 # Edit these grids to test parameter sweeps for each workspace.
 # Each key must exist in r3live.yaml and each value must be a list.
 PARAM_GRID_LOAM = {
-    "selected_frame_number": list(range(4, 530, 5))
+    "selected_frame_number": list(range(4, 530, 5)),
+    "tree_max_leaves": [5000, 10000, 25000, 50000],
+    "initial_opacity": [0.5, 1]
 }
 
 PARAM_GRID_ORIG = {
-    "selected_frame_number": list(range(4, 530, 5))
+    "selected_frame_number": list(range(4, 530, 5)),
+    "max_initial_gaussians": [5000, 10000, 25000, 50000],
 }
 
 # Coupled parameters: values inside one option stay linked together.

@@ -109,6 +109,19 @@ bool chooseKdTreeSplitVertical(const cv::Mat& edge_map,
     return rect.width >= rect.height;
 }
 
+// Fraction of pixels in a rectangle that must be covered to consider the
+// rectangle fully covered. Default 1.0 (100%). Can be updated at runtime
+// by calling setRectCoverageFraction.
+static double g_rect_coverage_fraction = 1.0;
+
+void setRectCoverageFraction(double f)
+{
+    if (!std::isfinite(f)) return;
+    if (f < 0.0) f = 0.0;
+    if (f > 1.0) f = 1.0;
+    g_rect_coverage_fraction = f;
+}
+
 struct SnapshotEntry
 {
     std::string snapshot_name;
@@ -435,7 +448,9 @@ bool isRectFullyCovered(const cv::Rect& rect, const cv::Mat& covered_mask)
         return false;
     }
     const int covered_pixels = cv::countNonZero(covered_mask(clipped));
-    return covered_pixels == clipped.area();
+    const double required = static_cast<double>(clipped.area()) * g_rect_coverage_fraction;
+    const int required_pixels = static_cast<int>(std::ceil(required - 1e-12));
+    return covered_pixels >= required_pixels;
 }
 
 cv::Mat computeNormalVisualizationFromDepth(const cv::Mat& depth_map,
@@ -1168,6 +1183,8 @@ void Dataset::addFrame(Frame& cur_frame)
         {
             current_coverage_mask_.copyTo(coverage_mask_for_quadtree);
         }
+        // Configure rectangle coverage fraction for tree splitting (default 1.0)
+        setRectCoverageFraction(this->coverage_rect_threshold_);
         if (!rgb_edges.empty() && !depth_edges.empty())
         {
             cv::bitwise_or(rgb_edges, depth_edges, quadtree_edge_map);
@@ -1184,7 +1201,7 @@ void Dataset::addFrame(Frame& cur_frame)
         const cv::Mat& depth_reference = !depth_for_edges.empty() ? depth_for_edges : depth_map;
 
         NormalMapData normal_map_data;
-        const bool need_normal_map = orient_gaussians_with_normals_ || !normal_output_dir_.empty();
+        const bool need_normal_map = orient_gaussians_with_normals_;
         if (!depth_reference.empty() && need_normal_map)
         {
             normal_map_data = computeNormalMapDataFromDepth(depth_reference, fx_, fy_, cx_, cy_);

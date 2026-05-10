@@ -337,6 +337,17 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     run_folder_name += "_rgb-" + std::to_string(static_cast<int>(prm.rgb_edge_canny_low)) + "-" + std::to_string(static_cast<int>(prm.rgb_edge_canny_high));
     run_folder_name += "_tree-" + prm.tree_type;
     run_folder_name += "_leaves-" + std::to_string(prm.tree_max_leaves);
+    if (prm.process_only_selected_frame)
+    {
+        if (prm.selected_frame_number >= 0)
+        {
+            run_folder_name += "_frame-" + std::to_string(prm.selected_frame_number);
+        }
+        else
+        {
+            run_folder_name += "_frame-on";
+        }
+    }
     run_folder_name += prm.orient_gaussians_with_normals ? "_normals-on" : "_normals-off";
     {
         std::ostringstream coverage_ss;
