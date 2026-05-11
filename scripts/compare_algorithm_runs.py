@@ -6,11 +6,12 @@ This script compares optimization results between the default algorithm (default
 and the tree-based algorithm (tree_single_frame) across different max_leaves/gaussians settings.
 For each frame and leaf count, it generates a graph showing PSNR progression for:
 1. Default run with specified max_initial_gaussians
-2. Tree run with opacity 1.0 and specified tree_max_leaves
-3. Tree run with opacity 0.5 and specified tree_max_leaves
+2. Tree run with specified tree_max_leaves
 """
 
 import json
+import statistics
+import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from collections import defaultdict
@@ -34,10 +35,19 @@ TREE_FOLDER = "tree_single_frame"
 # Where to save the generated graphs
 OUTPUT_ROOT = Path("/home/ticoucke/Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/comparison_graphs")
 
+# Where to cache the summary data
+SUMMARY_DATA_FILE = OUTPUT_ROOT / "summary_data.json"
+
 # Default matplotlib style
 PLOT_STYLE = "seaborn-v0_8-darkgrid"
 DPI = 100
 FIGURE_SIZE = (12, 7)
+
+# ============================================================================
+# LEGEND LABELS (customize for your thesis)
+# ============================================================================
+DEFAULT_METHOD_NAME = "Gaussian-LIC2"
+TREE_METHOD_NAME = "Proposed Method"
 
 # ============================================================================
 # DATA STRUCTURES
@@ -48,7 +58,7 @@ class RunMetrics:
     def __init__(self, frame_name: str, param_value: int, opacity: Optional[float], is_default: bool):
         self.frame_name = frame_name
         self.param_value = param_value  # max_initial_gaussians or tree_max_leaves
-        self.opacity = opacity  # None for default, 0.5 or 1.0 for tree
+        self.opacity = opacity  # None for default, 1.0 for tree
         self.is_default = is_default
         self.iterations: List[int] = []  # optimization_count
         self.psnr_values: List[float] = []  # corresponding PSNR
@@ -61,6 +71,14 @@ class RunMetrics:
         opacity_str = f"_opacity_{self.opacity}" if self.opacity is not None else ""
         param_name = "gaussians" if self.is_default else "leaves"
         return f"{'DEFAULT' if self.is_default else 'TREE'}{opacity_str}_{param_name}_{self.param_value}"
+
+
+class SeriesSummary:
+    """Mean and spread for a single iteration series."""
+    def __init__(self, iterations: List[int], means: List[float], stddevs: List[float]):
+        self.iterations = iterations
+        self.means = means
+        self.stddevs = stddevs
 
 
 # ============================================================================
@@ -161,6 +179,9 @@ def process_tree_run(run_dir: Path) -> List[RunMetrics]:
         if not frame_name:
             continue
         
+        if float(initial_opacity) != 1.0:
+            continue
+
         run_metrics = RunMetrics(frame_name, tree_max_leaves, opacity=initial_opacity, is_default=False)
         
         snapshots = frame_obj.get("snapshots", [])
@@ -209,6 +230,279 @@ def collect_runs() -> Dict[str, Dict[int, List[RunMetrics]]]:
     return data
 
 
+def build_frame_summary(data: Dict[str, Dict[int, List[RunMetrics]]]) -> Dict[int, Dict[str, Dict[int, List[float]]]]:
+    """Aggregate PSNR values by parameter value, variant, and iteration across frames."""
+    summary = defaultdict(lambda: {"default": defaultdict(list), "tree": defaultdict(list)})
+
+    for frame_runs in data.values():
+        for param_value, run_metrics_list in frame_runs.items():
+            default_run = next((run for run in run_metrics_list if run.is_default), None)
+            tree_run = next((run for run in run_metrics_list if not run.is_default and run.opacity == 1.0), None)
+
+            if default_run is not None:
+                for iteration, psnr in zip(default_run.iterations, default_run.psnr_values):
+                    summary[param_value]["default"][iteration].append(psnr)
+
+            if tree_run is not None:
+                for iteration, psnr in zip(tree_run.iterations, tree_run.psnr_values):
+                    summary[param_value]["tree"][iteration].append(psnr)
+
+    return summary
+
+
+def summarize_iteration_series(series_map: Dict[int, List[float]]) -> SeriesSummary:
+    """Convert an iteration-to-values mapping into sorted mean/stddev series."""
+    iterations = sorted(series_map.keys())
+    means: List[float] = []
+    stddevs: List[float] = []
+
+    for iteration in iterations:
+        values = series_map[iteration]
+        means.append(statistics.mean(values))
+        stddevs.append(statistics.pstdev(values) if len(values) > 1 else 0.0)
+
+    return SeriesSummary(iterations, means, stddevs)
+
+
+def format_param_value(param_value: int) -> str:
+    """Format parameter value with K notation (e.g., 5000 -> [5K])."""
+    if param_value >= 1000 and param_value % 1000 == 0:
+        return f"[{param_value // 1000}K]"
+    return f"[{param_value}]"
+
+
+def generate_summary_graph(
+    title: str,
+    default_summary: SeriesSummary,
+    tree_summary: SeriesSummary,
+    output_path: Path,
+    label_suffix: str = "",
+):
+    """Generate a summary plot with mean curves and shaded spread."""
+    plt.style.use(PLOT_STYLE)
+    fig, ax = plt.subplots(figsize=(14, 8), dpi=DPI)
+
+    ax.plot(
+        default_summary.iterations,
+        default_summary.means,
+        color="#1f77b4",
+        linewidth=2.2,
+        marker="o",
+        markersize=4,
+        label=f"{DEFAULT_METHOD_NAME}{label_suffix}",
+    )
+    ax.fill_between(
+        default_summary.iterations,
+        [m - s for m, s in zip(default_summary.means, default_summary.stddevs)],
+        [m + s for m, s in zip(default_summary.means, default_summary.stddevs)],
+        color="#1f77b4",
+        alpha=0.15,
+    )
+
+    ax.plot(
+        tree_summary.iterations,
+        tree_summary.means,
+        color="#ff7f0e",
+        linewidth=2.2,
+        marker="s",
+        markersize=4,
+        label=f"{TREE_METHOD_NAME}{label_suffix}",
+    )
+    ax.fill_between(
+        tree_summary.iterations,
+        [m - s for m, s in zip(tree_summary.means, tree_summary.stddevs)],
+        [m + s for m, s in zip(tree_summary.means, tree_summary.stddevs)],
+        color="#ff7f0e",
+        alpha=0.15,
+    )
+
+    ax.set_xlabel("Optimization Iteration", fontsize=12, fontweight="bold")
+    ax.set_ylabel("PSNR (dB)", fontsize=12, fontweight="bold")
+    ax.set_title(title, fontsize=14, fontweight="bold")
+    ax.minorticks_on()
+    ax.grid(which='major', linestyle='--', linewidth=0.8, color='0.6', alpha=0.9)
+    ax.grid(which='minor', linestyle='--', linewidth=0.5, color='0.85', alpha=0.6)
+    ax.set_xlim(left=0)
+    ax.legend(fontsize=11, loc="best")
+    fig.tight_layout()
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(output_path, dpi=DPI, bbox_inches="tight")
+    plt.close()
+    print(f"  Saved summary: {output_path}")
+
+
+def save_summary_data(summary_by_param: Dict[int, Dict[str, Dict[int, List[float]]]], file_path: Path):
+    """Save aggregated summary data to JSON for later quick regeneration."""
+    output_dict = {}
+
+    for param_value in sorted(summary_by_param.keys()):
+        param_key = str(param_value)
+        output_dict[param_key] = {}
+
+        for variant in ["default", "tree"]:
+            series = summarize_iteration_series(summary_by_param[param_value][variant])
+            output_dict[param_key][variant] = [
+                {
+                    "iteration": int(it),
+                    "mean": float(mean),
+                    "stddev": float(stddev),
+                }
+                for it, mean, stddev in zip(series.iterations, series.means, series.stddevs)
+            ]
+
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(file_path, "w", encoding="utf-8") as f:
+        json.dump(output_dict, f, indent=2)
+    print(f"  Saved summary data: {file_path}")
+
+
+def load_summary_data(file_path: Path) -> Optional[Dict[str, Dict[str, List[Dict]]]]:
+    """Load summary data from JSON file."""
+    if not file_path.exists():
+        return None
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as e:
+        print(f"Warning: Failed to load summary data: {e}")
+        return None
+
+
+def regenerate_plots_from_data(data_dict: Dict[str, Dict[str, List[Dict]]]):
+    """Regenerate summary plots from cached JSON data."""
+    summary_root = OUTPUT_ROOT / "summary"
+    summary_root.mkdir(parents=True, exist_ok=True)
+
+    print("\nRegenerating plots from cached summary data...")
+    print()
+
+    plt.style.use(PLOT_STYLE)
+    fig, ax = plt.subplots(figsize=(16, 9), dpi=DPI)
+    param_colors = plt.cm.tab10.colors
+    param_values = sorted([int(k) for k in data_dict.keys()])
+
+    for index, param_value in enumerate(param_values):
+        param_key = str(param_value)
+        color = param_colors[index % len(param_colors)]
+
+        for variant, linestyle, label in [("default", "-", DEFAULT_METHOD_NAME), ("tree", "--", TREE_METHOD_NAME)]:
+            data_points = data_dict[param_key][variant]
+            iterations = [p["iteration"] for p in data_points]
+            means = [p["mean"] for p in data_points]
+            stddevs = [p["stddev"] for p in data_points]
+
+            ax.plot(
+                iterations,
+                means,
+                color=color,
+                linewidth=3.5,
+                linestyle=linestyle,
+                label=f"{label} {format_param_value(param_value)}",
+            )
+            ax.fill_between(
+                iterations,
+                [m - s for m, s in zip(means, stddevs)],
+                [m + s for m, s in zip(means, stddevs)],
+                color=color,
+                alpha=0.10,
+            )
+
+    ax.set_xlabel("Optimization Iteration", fontsize=18, fontweight="bold")
+    ax.set_ylabel("PSNR (dB)", fontsize=18, fontweight="bold")
+    ax.minorticks_on()
+    ax.grid(which='major', linestyle='--', linewidth=0.8, color='0.6', alpha=0.9)
+    ax.grid(which='minor', linestyle='--', linewidth=0.5, color='0.85', alpha=0.6)
+    ax.set_xlim(left=0, right=100)
+    legend = ax.legend(fontsize=18, loc="lower right")
+    for text in legend.get_texts():
+        text.set_fontweight("bold")
+    fig.tight_layout()
+
+    all_params_path = summary_root / "summary_all_params.png"
+    plt.savefig(all_params_path, dpi=DPI, bbox_inches="tight")
+    plt.close()
+    print(f"  Saved summary: {all_params_path}")
+
+
+def build_summary_plots(data: Dict[str, Dict[int, List[RunMetrics]]]):
+    """Generate summary plots across all frames and per parameter value."""
+    summary_root = OUTPUT_ROOT / "summary"
+    summary_by_param = build_frame_summary(data)
+
+    save_summary_data(summary_by_param, SUMMARY_DATA_FILE)
+
+    # One graph that combines all parameters across all frames.
+    plt.style.use(PLOT_STYLE)
+    fig, ax = plt.subplots(figsize=(16, 9), dpi=DPI)
+    param_colors = plt.cm.tab10.colors
+
+    for index, param_value in enumerate(sorted(summary_by_param.keys())):
+        color = param_colors[index % len(param_colors)]
+        default_summary = summarize_iteration_series(summary_by_param[param_value]["default"])
+        tree_summary = summarize_iteration_series(summary_by_param[param_value]["tree"])
+
+        ax.plot(
+            default_summary.iterations,
+            default_summary.means,
+            color=color,
+            linewidth=3.5,
+            linestyle="-",
+            label=f"{DEFAULT_METHOD_NAME} {format_param_value(param_value)}",
+        )
+        ax.fill_between(
+            default_summary.iterations,
+            [m - s for m, s in zip(default_summary.means, default_summary.stddevs)],
+            [m + s for m, s in zip(default_summary.means, default_summary.stddevs)],
+            color=color,
+            alpha=0.10,
+        )
+
+        ax.plot(
+            tree_summary.iterations,
+            tree_summary.means,
+            color=color,
+            linewidth=3.5,
+            linestyle="--",
+            label=f"{TREE_METHOD_NAME} {format_param_value(param_value)}",
+        )
+        ax.fill_between(
+            tree_summary.iterations,
+            [m - s for m, s in zip(tree_summary.means, tree_summary.stddevs)],
+            [m + s for m, s in zip(tree_summary.means, tree_summary.stddevs)],
+            color=color,
+            alpha=0.10,
+        )
+
+    ax.set_xlabel("Optimization Iteration", fontsize=14, fontweight="bold")
+    ax.set_ylabel("PSNR (dB)", fontsize=14, fontweight="bold")
+    ax.minorticks_on()
+    ax.grid(which='major', linestyle='--', linewidth=0.8, color='0.6', alpha=0.9)
+    ax.grid(which='minor', linestyle='--', linewidth=0.5, color='0.85', alpha=0.6)
+    ax.set_xlim(left=0)
+    ax.legend(fontsize=11, loc="center left", bbox_to_anchor=(1.02, 0.5), ncol=1)
+    fig.tight_layout()
+
+    summary_root.mkdir(parents=True, exist_ok=True)
+    all_params_path = summary_root / "summary_all_params.png"
+    plt.savefig(all_params_path, dpi=DPI, bbox_inches="tight")
+    plt.close()
+    print(f"  Saved summary: {all_params_path}")
+
+    # Separate graph for each parameter value.
+    for param_value in sorted(summary_by_param.keys()):
+        default_summary = summarize_iteration_series(summary_by_param[param_value]["default"])
+        tree_summary = summarize_iteration_series(summary_by_param[param_value]["tree"])
+
+        param_path = summary_root / f"summary_{param_value:05d}.png"
+        generate_summary_graph(
+            title=f"PSNR Summary: {param_value} Gaussians / Leaves",
+            default_summary=default_summary,
+            tree_summary=tree_summary,
+            output_path=param_path,
+        )
+
+
 def generate_graph(frame_name: str, param_value: int, run_metrics_list: List[RunMetrics], output_path: Path):
     """
     Generate a single comparison graph for a frame and parameter value.
@@ -216,20 +510,16 @@ def generate_graph(frame_name: str, param_value: int, run_metrics_list: List[Run
     Expected run_metrics_list contains:
     - One default run
     - One tree run with opacity 1.0
-    - One tree run with opacity 0.5
     """
     # Separate by type and opacity
     default_run = None
     tree_opacity_1 = None
-    tree_opacity_05 = None
     
     for run in run_metrics_list:
         if run.is_default:
             default_run = run
         elif run.opacity == 1.0:
             tree_opacity_1 = run
-        elif run.opacity == 0.5:
-            tree_opacity_05 = run
     
     # Setup plot
     plt.style.use(PLOT_STYLE)
@@ -242,11 +532,7 @@ def generate_graph(frame_name: str, param_value: int, run_metrics_list: List[Run
     
     if tree_opacity_1:
         ax.plot(tree_opacity_1.iterations, tree_opacity_1.psnr_values,
-                marker='s', linewidth=2, label=f"Tree (leaves={param_value}, opacity=1.0)", color='#ff7f0e')
-    
-    if tree_opacity_05:
-        ax.plot(tree_opacity_05.iterations, tree_opacity_05.psnr_values,
-                marker='^', linewidth=2, label=f"Tree (leaves={param_value}, opacity=0.5)", color='#2ca02c')
+                marker='s', linewidth=2, label=f"Tree (leaves={param_value})", color='#ff7f0e')
     
     # Formatting
     ax.set_xlabel("Optimization Iteration", fontsize=12, fontweight='bold')
@@ -263,6 +549,60 @@ def generate_graph(frame_name: str, param_value: int, run_metrics_list: List[Run
     print(f"  Saved: {output_path}")
 
 
+def generate_combined_graph(frame_name: str, frame_runs: Dict[int, List[RunMetrics]], output_path: Path):
+    """Generate one combined graph for a frame with all parameter values."""
+    plt.style.use(PLOT_STYLE)
+    fig, ax = plt.subplots(figsize=(16, 9), dpi=DPI)
+
+    param_values = sorted(frame_runs.keys())
+    param_colors = plt.cm.tab10.colors
+    variant_styles = {
+        "default": {"label": "Default", "linestyle": "-", "marker": "o"},
+        "tree_1": {"label": "Tree", "linestyle": "--", "marker": "s"},
+    }
+
+    for index, param_value in enumerate(param_values):
+        color = param_colors[index % len(param_colors)]
+        run_metrics_list = frame_runs[param_value]
+        default_run = next((run for run in run_metrics_list if run.is_default), None)
+        tree_opacity_1 = next((run for run in run_metrics_list if not run.is_default and run.opacity == 1.0), None)
+
+        series = [
+            (default_run, variant_styles["default"]),
+            (tree_opacity_1, variant_styles["tree_1"]),
+        ]
+
+        for run, style in series:
+            if run is None:
+                continue
+            ax.plot(
+                run.iterations,
+                run.psnr_values,
+                label=f"{style['label']} (leaves/gaussians={param_value})",
+                color=color,
+                linestyle=style["linestyle"],
+                marker=style["marker"],
+                linewidth=1.8,
+                markersize=4,
+                alpha=0.95,
+            )
+
+    ax.set_xlabel("Optimization Iteration", fontsize=12, fontweight='bold')
+    ax.set_ylabel("PSNR (dB)", fontsize=12, fontweight='bold')
+    ax.set_title(f"PSNR Comparison: {frame_name} (all parameter values)", fontsize=14, fontweight='bold')
+    ax.minorticks_on()
+    ax.grid(which='major', linestyle='--', linewidth=0.8, color='0.6', alpha=0.9)
+    ax.grid(which='minor', linestyle='--', linewidth=0.5, color='0.85', alpha=0.6)
+    ax.set_xlim(left=0)
+    ax.legend(fontsize=9, loc='center left', bbox_to_anchor=(1.02, 0.5), ncol=1)
+    fig.tight_layout()
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(output_path, dpi=DPI, bbox_inches='tight')
+    plt.close()
+    print(f"  Saved combined: {output_path}")
+
+
 def main():
     """Main execution function."""
     print("=" * 80)
@@ -271,6 +611,17 @@ def main():
     print(f"Results root: {RESULTS_ROOT}")
     print(f"Output root: {OUTPUT_ROOT}")
     print()
+    
+    # Check if cached summary data exists
+    cached_data = load_summary_data(SUMMARY_DATA_FILE)
+    if cached_data:
+        print("Cached summary data found! Skipping data reprocessing.")
+        print()
+        regenerate_plots_from_data(cached_data)
+        print()
+        print("Summary graphs regenerated from cached data under the summary/ folder.")
+        print()
+        return
     
     # Collect all runs
     data = collect_runs()
@@ -281,29 +632,34 @@ def main():
     
     print(f"\nFound data for {len(data)} frames")
     print()
+
+    build_summary_plots(data)
+    print()
+    print("Summary graphs generated under the summary/ folder.")
+    print()
     
     # Generate graphs
     total_graphs = 0
     for frame_name in sorted(data.keys()):
         frame_dir = OUTPUT_ROOT / frame_name
         print(f"Processing frame: {frame_name}")
+
+        valid_frame_runs = {}
         
         for param_value in sorted(data[frame_name].keys()):
             run_metrics_list = data[frame_name][param_value]
+            valid_frame_runs[param_value] = run_metrics_list
             
             # Check if we have the expected runs
             has_default = any(r.is_default for r in run_metrics_list)
             has_tree_1 = any(not r.is_default and r.opacity == 1.0 for r in run_metrics_list)
-            has_tree_05 = any(not r.is_default and r.opacity == 0.5 for r in run_metrics_list)
             
-            if not (has_default and has_tree_1 and has_tree_05):
+            if not (has_default and has_tree_1):
                 missing = []
                 if not has_default:
                     missing.append("default")
                 if not has_tree_1:
-                    missing.append("tree_opacity_1.0")
-                if not has_tree_05:
-                    missing.append("tree_opacity_0.5")
+                    missing.append("tree")
                 print(f"  ⚠ Skipping param_value={param_value}: missing {', '.join(missing)}")
                 continue
             
@@ -311,6 +667,11 @@ def main():
             output_filename = f"psnr_param_{param_value:05d}.png"
             output_path = frame_dir / output_filename
             generate_graph(frame_name, param_value, run_metrics_list, output_path)
+            total_graphs += 1
+
+        if valid_frame_runs:
+            combined_output_path = frame_dir / "psnr_combined_all_params.png"
+            generate_combined_graph(frame_name, valid_frame_runs, combined_output_path)
             total_graphs += 1
     
     print()
