@@ -440,14 +440,26 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
         }
         else continue;
 
+        bool skip_extend = false;
         if (dataset->pointcloud_.empty())
         {
-            std::cout << "\033[1;31m No sampled points for this keyframe, skip.\033[0m" << std::endl;
+            std::cout << "\033[1;31m No sampled points for this keyframe.\033[0m" << std::endl;
             if (dataset->max_keyframes_handled_ != -1 && handled_keyframe_num >= dataset->max_keyframes_handled_)
             {
                 exit_flag = true;
             }
-            continue;
+            // If gaussians are already initialized, we still want to run optimization
+            // on this keyframe even if we didn't sample new points; only skip the
+            // extend step which adds new gaussians from the samples.
+            if (gaussians->is_init_)
+            {
+                skip_extend = true;
+            }
+            else
+            {
+                // Can't initialize without sampled points, so continue as before.
+                continue;
+            }
         }
 
         if (!gaussians->is_init_)
@@ -479,12 +491,15 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
         }
         else 
         {
-            /// [4] extend map
-            t_start = std::chrono::steady_clock::now();
-            extend(dataset, gaussians);
-            torch::cuda::synchronize();
-            t_end = std::chrono::steady_clock::now();
-            total_extending_time += std::chrono::duration_cast<std::chrono::duration<double>>(t_end - t_start).count();
+            /// [4] extend map (skip if no sampled points)
+            if (!skip_extend)
+            {
+                t_start = std::chrono::steady_clock::now();
+                extend(dataset, gaussians);
+                torch::cuda::synchronize();
+                t_end = std::chrono::steady_clock::now();
+                total_extending_time += std::chrono::duration_cast<std::chrono::duration<double>>(t_end - t_start).count();
+            }
         }
 
         /// [5] optimize map
