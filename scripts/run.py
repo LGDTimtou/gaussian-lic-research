@@ -10,23 +10,28 @@ import argparse
 
 LOAM_WORKSPACE = Path.home() / "catkin_gaussian_loam"
 ORIG_WORKSPACE = Path.home() / "catkin_gaussian_orig"
+WEIGHTED_WORKSPACE = Path.home() / "catkin_gaussian_weighted"
+COCOLIC_CONFIG_PATH = Path.home() / "catkin_coco/src/Coco-LIC/config/ct_odometry_r3live.yaml"
 
 CONFIG_PATHS = {
     "loam": LOAM_WORKSPACE / "src/Gaussian-LIC/config/r3live.yaml",
     "orig": ORIG_WORKSPACE / "src/gaussian-lic-research/config/r3live.yaml",
+    "weighted": WEIGHTED_WORKSPACE / "src/gaussian-lic-research/config/r3live.yaml",
+    "laplacian": WEIGHTED_WORKSPACE / "src/gaussian-lic-research/config/r3live.yaml",
 }
 
 # Edit these grids to test parameter sweeps for each workspace.
 # Each key must exist in r3live.yaml and each value must be a list.
 PARAM_GRID_LOAM = {
-    "selected_frame_number": list(range(4, 530, 5)),
-    "tree_max_leaves": [5000, 10000, 25000, 50000],
-    "initial_opacity": [0.5, 1]
+    "tree_max_leaves": [1000, 2500, 5000, 10000, 25000, 50000],
+    "tree_type": ["kdtree", "quadtree"],
+    "selected_frame_number": list(range(4, 529, 4))
 }
 
 PARAM_GRID_ORIG = {
-    "selected_frame_number": list(range(4, 530, 5)),
-    "max_initial_gaussians": [5000, 10000, 25000, 50000],
+}
+
+PARAM_GRID_WEIGHTED = {
 }
 
 # Coupled parameters: values inside one option stay linked together.
@@ -37,6 +42,13 @@ COUPLED_PARAM_GROUPS = {
 GAUSSIAN_START_CMDS = {
     "loam": "source ~/catkin_gaussian_loam/devel/setup.zsh; exec roslaunch gaussian_lic r3live.launch",
     "orig": "source ~/catkin_gaussian_orig/devel/setup.zsh; exec roslaunch gaussian_lic r3live.launch",
+    "weighted": "source ~/catkin_gaussian_weighted/devel/setup.zsh; exec roslaunch gaussian_lic r3live.launch",
+    "laplacian": "source ~/catkin_gaussian_weighted/devel/setup.zsh; exec roslaunch gaussian_lic r3live.launch",
+}
+
+WEIGHTED_SAMPLING_METHODS = {
+    "weighted": "gaussian",
+    "laplacian": "laplacian",
 }
 
 COCOLIC_START_CMD = (
@@ -128,6 +140,30 @@ def write_config(config, path):
         yaml.safe_dump(config, f, sort_keys=False)
 
 
+def prepare_run_config(original_config, combo, mode):
+    run_config = dict(original_config)
+    run_config.update(combo)
+    sampling_method = WEIGHTED_SAMPLING_METHODS.get(mode)
+    if sampling_method is not None:
+        run_config["weighted_sampling_method"] = sampling_method
+    return run_config
+
+
+def set_bag_path(config_path, dataset_name):
+    with config_path.open("r", encoding="utf-8") as f:
+        original_text = f.read()
+
+    config = yaml.safe_load(original_text)
+    if not isinstance(config, dict):
+        raise RuntimeError(f"Expected YAML mapping in {config_path}")
+
+    # Always place datasets under the user's data folder: ~/data/<name>.bag
+    bag_path = Path.home() / "data" / f"{dataset_name}.bag"
+    config["bag_path"] = str(bag_path)
+    write_config(config, config_path)
+    return original_text
+
+
 def run_single_combo(combo, run_idx, total_runs, start_cmd, mode):
     print(f"\n=== Run {run_idx}/{total_runs} [{mode.upper()}] | params: {combo} ===")
     print(f"--- Starting Session 1: Gaussian {mode.upper()} ---")
@@ -169,8 +205,14 @@ def run_single_combo(combo, run_idx, total_runs, start_cmd, mode):
 
 def run_workspace(args, mode):
     config_path = CONFIG_PATHS[mode]
-    param_grid = PARAM_GRID_LOAM if mode == "loam" else PARAM_GRID_ORIG
+    if mode == "loam":
+        param_grid = PARAM_GRID_LOAM
+    elif mode == "weighted":
+        param_grid = PARAM_GRID_WEIGHTED
+    else:
+        param_grid = PARAM_GRID_ORIG
     start_cmd = GAUSSIAN_START_CMDS[mode]
+    cocolic_original_text = None
 
     with config_path.open("r", encoding="utf-8") as f:
         original_text = f.read()
@@ -182,7 +224,16 @@ def run_workspace(args, mode):
     # If --single flag is set, just run once without modifying config
     if args.single:
         print(f"--- Running single time without parameter sweep for {mode.upper()} ---")
-        run_single_combo({}, 1, 1, start_cmd, mode)
+        if args.dataset:
+            cocolic_original_text = set_bag_path(COCOLIC_CONFIG_PATH, args.dataset)
+        try:
+            run_config = prepare_run_config(original_config, {}, mode)
+            write_config(run_config, config_path)
+            run_single_combo({}, 1, 1, start_cmd, mode)
+        finally:
+            if cocolic_original_text is not None:
+                with COCOLIC_CONFIG_PATH.open("w", encoding="utf-8") as f:
+                    f.write(cocolic_original_text)
         print(f"--- Single run completed for {mode.upper()}. ---")
         return
 
@@ -192,31 +243,33 @@ def run_workspace(args, mode):
     print(f"--- Running {len(combos)} parameter combinations for {mode.upper()} ---")
 
     try:
+        if args.dataset:
+            cocolic_original_text = set_bag_path(COCOLIC_CONFIG_PATH, args.dataset)
         for run_idx, combo in enumerate(combos, start=1):
-            run_config = dict(original_config)
-            run_config.update(combo)
+            run_config = prepare_run_config(original_config, combo, mode)
             write_config(run_config, config_path)
             run_single_combo(combo, run_idx, len(combos), start_cmd, mode)
     finally:
         # Always restore the exact original file content (including comments/formatting).
         with config_path.open("w", encoding="utf-8") as f:
             f.write(original_text)
+        if cocolic_original_text is not None:
+            with COCOLIC_CONFIG_PATH.open("w", encoding="utf-8") as f:
+                f.write(cocolic_original_text)
         print(f"--- Restored original r3live.yaml for {mode.upper()} ---")
 
     print(f"--- All runs completed for {mode.upper()}. ---")
 
 
 def run_script(args):
-    if args.mode == "both":
-        run_workspace(args, "loam")
-        run_workspace(args, "orig")
-    else:
-        run_workspace(args, args.mode)
+    for mode in args.mode:
+        run_workspace(args, mode)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run Gaussian LIC with parameter sweeps or single run")
     parser.add_argument("--single", action="store_true", help="Run once without parameter sweep (no config modifications)")
-    parser.add_argument("--mode", choices=["loam", "orig", "both"], default="loam", help="Which workspace to run (loam, orig, or both)")
+    parser.add_argument("--mode", nargs="+", choices=["loam", "orig", "weighted", "laplacian"], default=["loam"], help="Modes to run (loam, orig, weighted, laplacian). Can specify multiple, e.g., --mode loam orig weighted laplacian")
+    parser.add_argument("--dataset", help="Dataset name to use for COCOLIC bag_path (writes <name>.bag)")
     args = parser.parse_args()
     
     run_script(args)

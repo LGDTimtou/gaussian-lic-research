@@ -355,6 +355,7 @@ def save_summary_data(summary_by_param: Dict[int, Dict[str, Dict[int, List[float
     with open(file_path, "w", encoding="utf-8") as f:
         json.dump(output_dict, f, indent=2)
     print(f"  Saved summary data: {file_path}")
+    return output_dict
 
 
 def load_summary_data(file_path: Path) -> Optional[Dict[str, Dict[str, List[Dict]]]]:
@@ -446,6 +447,9 @@ def regenerate_plots_from_data(data_dict: Dict[str, Dict[str, List[Dict]]]):
             tree_summary=tree_summary,
             output_path=param_path,
         )
+
+    numerical_results = generate_numerical_results(data_dict)
+    save_numerical_results_to_csv(numerical_results, OUTPUT_ROOT / "numerical_results.csv")
 
 
 def generate_numerical_results(data_dict: Dict[str, Dict[str, List[Dict]]]) -> Dict:
@@ -580,12 +584,93 @@ def save_numerical_results_to_csv(results: Dict, output_path: Path):
     print(f"  Saved results to: {output_path}")
 
 
+def save_raw_run_data_to_csv(data: Dict[str, Dict[int, List[RunMetrics]]], output_path: Path):
+    """Save raw per-run PSNR values for every frame, parameter, and iteration."""
+    import csv
+    
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    
+    with open(output_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow([
+            "Frame",
+            "Gaussians/Leaves",
+            "Method",
+            "Iteration",
+            "PSNR (dB)",
+        ])
+
+        for frame_name in sorted(data.keys()):
+            for param_value in sorted(data[frame_name].keys()):
+                for run_metrics in data[frame_name][param_value]:
+                    method = DEFAULT_METHOD_NAME if run_metrics.is_default else TREE_METHOD_NAME
+                    for iteration, psnr in zip(run_metrics.iterations, run_metrics.psnr_values):
+                        writer.writerow([
+                            frame_name,
+                            param_value,
+                            method,
+                            iteration,
+                            psnr,
+                        ])
+
+    print(f"  Saved raw run data to: {output_path}")
+
+
+def aggregate_run_data(data: Dict[str, Dict[int, List[RunMetrics]]]) -> Dict[Tuple[int, str, int], List[float]]:
+    """Group raw run data by parameter, method, and iteration."""
+    aggregated = defaultdict(list)
+
+    for frame_name in sorted(data.keys()):
+        for param_value in sorted(data[frame_name].keys()):
+            for run_metrics in data[frame_name][param_value]:
+                method = DEFAULT_METHOD_NAME if run_metrics.is_default else TREE_METHOD_NAME
+                for iteration, psnr in zip(run_metrics.iterations, run_metrics.psnr_values):
+                    aggregated[(param_value, method, iteration)].append(psnr)
+
+    return aggregated
+
+
+def save_aggregated_run_data_to_csv(aggregated_data: Dict[Tuple[int, str, int], List[float]], output_path: Path):
+    """Save aggregated PSNR statistics grouped by parameter, method, and iteration."""
+    import csv
+    import statistics
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with open(output_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow([
+            "Gaussians/Leaves",
+            "Method",
+            "Iteration",
+            "Mean PSNR (dB)",
+            "Stddev PSNR (dB)",
+            "Count",
+        ])
+
+        for (param_value, method, iteration), psnr_values in sorted(aggregated_data.items()):
+            mean_psnr = statistics.mean(psnr_values)
+            stddev_psnr = statistics.pstdev(psnr_values) if len(psnr_values) > 1 else 0.0
+            writer.writerow([
+                param_value,
+                method,
+                iteration,
+                round(mean_psnr, 6),
+                round(stddev_psnr, 6),
+                len(psnr_values),
+            ])
+
+    print(f"  Saved aggregated run data to: {output_path}")
+
+
 def build_summary_plots(data: Dict[str, Dict[int, List[RunMetrics]]]):
     """Generate summary plots across all frames and per parameter value."""
     summary_root = OUTPUT_ROOT / "summary"
     summary_by_param = build_frame_summary(data)
 
-    save_summary_data(summary_by_param, SUMMARY_DATA_FILE)
+    summary_data_dict = save_summary_data(summary_by_param, SUMMARY_DATA_FILE)
+    numerical_results = generate_numerical_results(summary_data_dict)
+    save_numerical_results_to_csv(numerical_results, OUTPUT_ROOT / "numerical_results.csv")
 
     # One graph that combines all parameters across all frames.
     plt.style.use(PLOT_STYLE)
@@ -704,6 +789,9 @@ def generate_graph(frame_name: str, param_value: int, run_metrics_list: List[Run
     plt.close()
     print(f"  Saved: {output_path}")
 
+    numerical_results = generate_numerical_results(data_dict)
+    save_numerical_results_to_csv(numerical_results, OUTPUT_ROOT / "numerical_results.csv")
+
 
 def generate_combined_graph(frame_name: str, frame_runs: Dict[int, List[RunMetrics]], output_path: Path):
     """Generate one combined graph for a frame with all parameter values."""
@@ -768,6 +856,20 @@ def main():
     print(f"Output root: {OUTPUT_ROOT}")
     print()
     
+    # Collect all runs
+    data = collect_runs()
+    
+    if not data:
+        print("No runs found!")
+        return
+
+    raw_csv_path = OUTPUT_ROOT / "raw_run_data.csv"
+    save_raw_run_data_to_csv(data, raw_csv_path)
+    
+    aggregated_data = aggregate_run_data(data)
+    aggregated_csv_path = OUTPUT_ROOT / "aggregated_run_data.csv"
+    save_aggregated_run_data_to_csv(aggregated_data, aggregated_csv_path)
+    
     # Check if cached summary data exists
     cached_data = load_summary_data(SUMMARY_DATA_FILE)
     if cached_data:
@@ -777,13 +879,6 @@ def main():
         print()
         print("Summary graphs regenerated from cached data under the summary/ folder.")
         print()
-        return
-    
-    # Collect all runs
-    data = collect_runs()
-    
-    if not data:
-        print("No runs found!")
         return
     
     print(f"\nFound data for {len(data)} frames")
