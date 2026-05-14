@@ -87,11 +87,22 @@ void writeRunInfoJson(const std::string& json_path,
     ofs << "    \"max_keyframes_handled\": " << prm.max_keyframes_handled << ",\n";
     ofs << "    \"rgb_edge_canny_low\": " << std::setprecision(6) << prm.rgb_edge_canny_low << ",\n";
     ofs << "    \"rgb_edge_canny_high\": " << std::setprecision(6) << prm.rgb_edge_canny_high << ",\n";
+    ofs << "    \"depth_edge_canny_low\": " << std::setprecision(6) << prm.depth_edge_canny_low << ",\n";
+    ofs << "    \"depth_edge_canny_high\": " << std::setprecision(6) << prm.depth_edge_canny_high << ",\n";
+    ofs << "    \"rgb_only_edge_map\": " << (prm.rgb_only_edge_map ? "true" : "false") << ",\n";
+    ofs << "    \"disable_file_writes\": " << (prm.disable_file_writes ? "true" : "false") << ",\n";
+    ofs << "    \"dataset_name\": \"" << prm.dataset_name << "\",\n";
+    ofs << "    \"dataset_bag_path\": \"" << prm.dataset_bag_path << "\",\n";
     ofs << "    \"tree_max_leaves\": " << prm.tree_max_leaves << ",\n";
+    ofs << "    \"tree_type\": \"" << prm.tree_type << "\",\n";
     ofs << "    \"tree_max_aspect_ratio\": " << std::setprecision(6) << prm.tree_max_aspect_ratio << ",\n";
     ofs << "    \"coverage_alpha_threshold\": " << std::setprecision(6) << prm.coverage_alpha_threshold << ",\n";
+    ofs << "    \"coverage_rect_threshold\": " << std::setprecision(6) << prm.coverage_rect_threshold << ",\n";
+    ofs << "    \"tree_min_leaf_size\": " << prm.tree_min_leaf_size << ",\n";
     ofs << "    \"initial_opacity\": " << std::setprecision(6) << prm.initial_opacity << ",\n";
     ofs << "    \"splat_scale_multiplier\": " << std::setprecision(6) << prm.splat_scale_multiplier << ",\n";
+    ofs << "    \"process_only_selected_frame\": " << (prm.process_only_selected_frame ? "true" : "false") << ",\n";
+    ofs << "    \"selected_frame_number\": " << prm.selected_frame_number << ",\n";
     ofs << "    \"orient_gaussians_with_normals\": " << (prm.orient_gaussians_with_normals ? "true" : "false") << ",\n";
     ofs << "    \"scaling_lr\": " << std::setprecision(6) << prm.scaling_lr << ",\n";
     ofs << "    \"optimize_depth\": " << (prm.optimize_depth ? "true" : "false") << ",\n";
@@ -335,6 +346,7 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     std::string run_folder_name = timestamp;
     run_folder_name += "_sel-" + std::to_string(prm.select_every_k_frame);
     run_folder_name += "_rgb-" + std::to_string(static_cast<int>(prm.rgb_edge_canny_low)) + "-" + std::to_string(static_cast<int>(prm.rgb_edge_canny_high));
+    run_folder_name += prm.rgb_only_edge_map ? "_rgbmap-only" : "_rgbmap-combined";
     run_folder_name += "_tree-" + prm.tree_type;
     run_folder_name += "_leaves-" + std::to_string(prm.tree_max_leaves);
     if (prm.process_only_selected_frame)
@@ -368,15 +380,23 @@ void mapping(const YAML::Node& node, const std::string& result_path, const std::
     std::shared_ptr<GaussianModel> gaussians = std::make_shared<GaussianModel>(prm);
     std::shared_ptr<Dataset> dataset = std::make_shared<Dataset>(prm);
     int handled_keyframe_num = 0;
-    dataset->setDepthOutputDir((fs::path(run_folder) / fs::path("depth")).string());
-    dataset->setNormalOutputDir((fs::path(run_folder) / fs::path("normals")).string());
-    dataset->setEdgeOutputDirs((fs::path(run_folder) / fs::path("edges") / fs::path("rgb")).string(),
-                               (fs::path(run_folder) / fs::path("edges") / fs::path("depth")).string(),
-                               (fs::path(run_folder) / fs::path("edges") / fs::path("combined")).string());
-    dataset->setTreeOutputDirs((fs::path(run_folder) / fs::path("tree_output") / fs::path("rgb")).string(),
-                               (fs::path(run_folder) / fs::path("tree_output") / fs::path("depth")).string(),
-                               (fs::path(run_folder) / fs::path("tree_output") / fs::path("combined")).string());
-    dataset->setCoverageOutputDir((fs::path(run_folder) / fs::path("coverage")).string());
+    if (prm.disable_file_writes) {
+        dataset->setDepthOutputDir("");
+        dataset->setNormalOutputDir("");
+        dataset->setEdgeOutputDirs("", "", "");
+        dataset->setTreeOutputDirs("", "", "");
+        dataset->setCoverageOutputDir("");
+    } else {
+        dataset->setDepthOutputDir((fs::path(run_folder) / fs::path("depth")).string());
+        dataset->setNormalOutputDir((fs::path(run_folder) / fs::path("normals")).string());
+        dataset->setEdgeOutputDirs((fs::path(run_folder) / fs::path("edges") / fs::path("rgb")).string(),
+                                   (fs::path(run_folder) / fs::path("edges") / fs::path("depth")).string(),
+                                   (fs::path(run_folder) / fs::path("edges") / fs::path("combined")).string());
+        dataset->setTreeOutputDirs((fs::path(run_folder) / fs::path("tree_output") / fs::path("rgb")).string(),
+                                   (fs::path(run_folder) / fs::path("tree_output") / fs::path("depth")).string(),
+                                   (fs::path(run_folder) / fs::path("tree_output") / fs::path("combined")).string());
+        dataset->setCoverageOutputDir((fs::path(run_folder) / fs::path("coverage")).string());
+    }
     const std::string optimization_snapshots_dir =
         prm.enable_optimization_snapshots
             ? (fs::path(run_folder) / fs::path("optimization_snapshots")).string()

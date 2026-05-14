@@ -4,7 +4,7 @@ fx: 431.71205
 fy: 431.70855
 cx: 320.3404
 cy: 259.1696
-result_root: /home/ticoucke/Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/tree_benchmark
+result_root: /home/ticoucke/Dropbox/TIMON/Informatica2Ma/Thesis/project/resultaten/tree_runs
 select_every_k_frame: 5
 max_keyframes_handled: -1
 initial_opacity: 1
@@ -17,7 +17,9 @@ rgb_edge_canny_low: 30
 rgb_edge_canny_high: 90
 depth_edge_canny_low: 30
 depth_edge_canny_high: 100
-tree_max_leaves: 50000
+rgb_only_edge_map: false
+disable_file_writes: true
+tree_max_leaves: 10000
 tree_type: kdtree
 tree_max_aspect_ratio: 1.5
 coverage_alpha_threshold: 0.9
@@ -40,11 +42,13 @@ lambda_depth: 0.005
 iteration_decay: true
 optimization_max_iters: 100
 enable_optimization: true
-process_only_selected_frame: true
+process_only_selected_frame: false
 selected_frame_number: 49
-enable_optimization_snapshots: false
+enable_optimization_snapshots: true
 save_snapshot_images: false
 apply_exposure: false
 exposure_lr: 0.001
 skybox_points_num: 0
 skybox_radius: 1000
+dataset_name: campus
+dataset_bag_path: /home/ticoucke/data/campus.bag

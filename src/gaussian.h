@@ -80,6 +80,7 @@ public:
         rgb_edge_canny_high_(prm.rgb_edge_canny_high),
         depth_edge_canny_low_(prm.depth_edge_canny_low),
         depth_edge_canny_high_(prm.depth_edge_canny_high),
+        rgb_only_edge_map_(prm.rgb_only_edge_map),
         tree_max_leaves_(prm.tree_max_leaves),
         tree_type_(prm.tree_type),
         tree_max_aspect_ratio_(prm.tree_max_aspect_ratio),
@@ -186,6 +187,7 @@ public:
     double rgb_edge_canny_high_;
     double depth_edge_canny_low_;
     double depth_edge_canny_high_;
+    bool rgb_only_edge_map_;
     int tree_max_leaves_;
     std::string tree_type_;
     double tree_max_aspect_ratio_;

@@ -23,9 +23,11 @@ CONFIG_PATHS = {
 # Edit these grids to test parameter sweeps for each workspace.
 # Each key must exist in r3live.yaml and each value must be a list.
 PARAM_GRID_LOAM = {
-    "tree_max_leaves": [1000, 2500, 5000, 10000, 25000, 50000],
-    "tree_type": ["kdtree", "quadtree"],
-    "selected_frame_number": list(range(4, 529, 4))
+    "tree_max_leaves": [1000, 5000, 10000, 50000],
+    "initial_opacity": [0.4, 0.7, 1],
+    "coverage_alpha_threshold": [0.4, 0.7, 0.9],
+    "tree_max_aspect_ratio": [1.2, 1.5, 2],
+    "rgb_only_edge_map": ["true", "false"]
 }
 
 PARAM_GRID_ORIG = {
@@ -37,6 +39,11 @@ PARAM_GRID_WEIGHTED = {
 # Coupled parameters: values inside one option stay linked together.
 # Example: keep x and y paired while still combining with the base param grid.
 COUPLED_PARAM_GROUPS = {
+    "rgb_edges": [
+        {"rgb_edge_canny_low": 10, "rgb_edge_canny_high": 30},
+        {"rgb_edge_canny_low": 30, "rgb_edge_canny_high": 90},
+        {"rgb_edge_canny_low": 50, "rgb_edge_canny_high": 150},
+    ]
 }
 
 GAUSSIAN_START_CMDS = {
@@ -140,12 +147,15 @@ def write_config(config, path):
         yaml.safe_dump(config, f, sort_keys=False)
 
 
-def prepare_run_config(original_config, combo, mode):
+def prepare_run_config(original_config, combo, mode, dataset_name=None):
     run_config = dict(original_config)
     run_config.update(combo)
     sampling_method = WEIGHTED_SAMPLING_METHODS.get(mode)
     if sampling_method is not None:
         run_config["weighted_sampling_method"] = sampling_method
+    if dataset_name:
+        run_config["dataset_name"] = dataset_name
+        run_config["dataset_bag_path"] = str(Path.home() / "data" / f"{dataset_name}.bag")
     return run_config
 
 
@@ -164,8 +174,19 @@ def set_bag_path(config_path, dataset_name):
     return original_text
 
 
-def run_single_combo(combo, run_idx, total_runs, start_cmd, mode):
-    print(f"\n=== Run {run_idx}/{total_runs} [{mode.upper()}] | params: {combo} ===")
+def get_dataset_list(args):
+    if args.dataset and args.datasets:
+        raise RuntimeError("Cannot use both --dataset and --datasets at the same time")
+    if args.datasets:
+        return args.datasets
+    if args.dataset:
+        return [args.dataset]
+    return []
+
+
+def run_single_combo(combo, run_idx, total_runs, start_cmd, mode, dataset_name=None):
+    dataset_info = f" dataset={dataset_name}" if dataset_name else ""
+    print(f"\n=== Run {run_idx}/{total_runs} [{mode.upper()}]{dataset_info} | params: {combo} ===")
     print(f"--- Starting Session 1: Gaussian {mode.upper()} ---")
     process1 = subprocess.Popen(
         start_cmd,
@@ -221,34 +242,54 @@ def run_workspace(args, mode):
     if not isinstance(original_config, dict):
         raise RuntimeError(f"Expected YAML mapping in {config_path}")
 
+    dataset_names = get_dataset_list(args)
+
     # If --single flag is set, just run once without modifying config
     if args.single:
         print(f"--- Running single time without parameter sweep for {mode.upper()} ---")
-        if args.dataset:
-            cocolic_original_text = set_bag_path(COCOLIC_CONFIG_PATH, args.dataset)
-        try:
-            run_config = prepare_run_config(original_config, {}, mode)
-            write_config(run_config, config_path)
-            run_single_combo({}, 1, 1, start_cmd, mode)
-        finally:
-            if cocolic_original_text is not None:
-                with COCOLIC_CONFIG_PATH.open("w", encoding="utf-8") as f:
-                    f.write(cocolic_original_text)
+        total_runs = len(dataset_names) if dataset_names else 1
+        run_idx = 1
+
+        for dataset_name in dataset_names or [None]:
+            cocolic_original_text = None
+            if dataset_name:
+                cocolic_original_text = set_bag_path(COCOLIC_CONFIG_PATH, dataset_name)
+            try:
+                run_config = prepare_run_config(original_config, {}, mode, dataset_name)
+                write_config(run_config, config_path)
+                run_single_combo({}, run_idx, total_runs, start_cmd, mode, dataset_name)
+            finally:
+                if cocolic_original_text is not None:
+                    with COCOLIC_CONFIG_PATH.open("w", encoding="utf-8") as f:
+                        f.write(cocolic_original_text)
+            run_idx += 1
+
         print(f"--- Single run completed for {mode.upper()}. ---")
         return
 
     base_combos = generate_combinations(param_grid)
     coupled_combos = generate_coupled_combinations(COUPLED_PARAM_GROUPS)
     combos = merge_combo_sources(base_combos, coupled_combos)
-    print(f"--- Running {len(combos)} parameter combinations for {mode.upper()} ---")
+    dataset_names = get_dataset_list(args)
+    total_runs = len(combos) * (len(dataset_names) if dataset_names else 1)
+    print(f"--- Running {total_runs} parameter combinations for {mode.upper()} ---")
 
     try:
-        if args.dataset:
-            cocolic_original_text = set_bag_path(COCOLIC_CONFIG_PATH, args.dataset)
-        for run_idx, combo in enumerate(combos, start=1):
-            run_config = prepare_run_config(original_config, combo, mode)
-            write_config(run_config, config_path)
-            run_single_combo(combo, run_idx, len(combos), start_cmd, mode)
+        run_idx = 1
+        for dataset_name in dataset_names or [None]:
+            cocolic_original_text = None
+            if dataset_name:
+                cocolic_original_text = set_bag_path(COCOLIC_CONFIG_PATH, dataset_name)
+            try:
+                for combo in combos:
+                    run_config = prepare_run_config(original_config, combo, mode, dataset_name)
+                    write_config(run_config, config_path)
+                    run_single_combo(combo, run_idx, total_runs, start_cmd, mode, dataset_name)
+                    run_idx += 1
+            finally:
+                if cocolic_original_text is not None:
+                    with COCOLIC_CONFIG_PATH.open("w", encoding="utf-8") as f:
+                        f.write(cocolic_original_text)
     finally:
         # Always restore the exact original file content (including comments/formatting).
         with config_path.open("w", encoding="utf-8") as f:
@@ -269,7 +310,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run Gaussian LIC with parameter sweeps or single run")
     parser.add_argument("--single", action="store_true", help="Run once without parameter sweep (no config modifications)")
     parser.add_argument("--mode", nargs="+", choices=["loam", "orig", "weighted", "laplacian"], default=["loam"], help="Modes to run (loam, orig, weighted, laplacian). Can specify multiple, e.g., --mode loam orig weighted laplacian")
-    parser.add_argument("--dataset", help="Dataset name to use for COCOLIC bag_path (writes <name>.bag)")
+    parser.add_argument("--dataset", help="Single dataset name to use for COCOLIC bag_path (writes <name>.bag)")
+    parser.add_argument("--datasets", nargs="+", help="Multiple dataset names to sweep through in one run")
     args = parser.parse_args()
     
     run_script(args)

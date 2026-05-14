@@ -77,6 +77,10 @@ public:
         rgb_edge_canny_high = node["rgb_edge_canny_high"] ? node["rgb_edge_canny_high"].as<double>() : 180.0;
         depth_edge_canny_low = node["depth_edge_canny_low"] ? node["depth_edge_canny_low"].as<double>() : 30.0;
         depth_edge_canny_high = node["depth_edge_canny_high"] ? node["depth_edge_canny_high"].as<double>() : 100.0;
+        rgb_only_edge_map = node["rgb_only_edge_map"] ? node["rgb_only_edge_map"].as<bool>() : false;
+            disable_file_writes = node["disable_file_writes"] ? node["disable_file_writes"].as<bool>() : false;
+        dataset_name = node["dataset_name"] ? node["dataset_name"].as<std::string>() : "";
+        dataset_bag_path = node["dataset_bag_path"] ? node["dataset_bag_path"].as<std::string>() : "";
         tree_max_leaves = node["tree_max_leaves"] ? node["tree_max_leaves"].as<int>() : 0;
         tree_type = node["tree_type"] ? node["tree_type"].as<std::string>() : "quadtree";
         tree_max_aspect_ratio = node["tree_max_aspect_ratio"] ? node["tree_max_aspect_ratio"].as<double>() : 1.5;
@@ -141,6 +145,10 @@ public:
     double rgb_edge_canny_high;
     double depth_edge_canny_low;
     double depth_edge_canny_high;
+    bool rgb_only_edge_map;
+    std::string dataset_name;
+    std::string dataset_bag_path;
+    bool disable_file_writes;
     int tree_max_leaves;
     std::string tree_type;
     double tree_max_aspect_ratio;

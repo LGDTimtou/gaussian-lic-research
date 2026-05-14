@@ -1161,7 +1161,7 @@ void Dataset::addFrame(Frame& cur_frame)
             }
         }
 
-        if (!depth_edge_output_dir_.empty() && !depth_for_edges.empty())
+        if (!rgb_only_edge_map_ && !depth_edge_output_dir_.empty() && !depth_for_edges.empty())
         {
             cv::Mat depth_clean = depth_for_edges.clone();
             cv::patchNaNs(depth_clean, 0.0f);
@@ -1191,7 +1191,7 @@ void Dataset::addFrame(Frame& cur_frame)
                                                  fs::path("depth_edge_" + frame_id + ".png")).string();
             cv::imwrite(depth_edge_path, depth_edges);
         }
-        else if (!depth_for_edges.empty())
+        else if (!rgb_only_edge_map_ && !depth_for_edges.empty())
         {
             cv::Mat depth_clean = depth_for_edges.clone();
             cv::patchNaNs(depth_clean, 0.0f);
@@ -1226,7 +1226,11 @@ void Dataset::addFrame(Frame& cur_frame)
         }
         // Configure rectangle coverage fraction for tree splitting (default 1.0)
         setRectCoverageFraction(this->coverage_rect_threshold_);
-        if (!rgb_edges.empty() && !depth_edges.empty())
+        if (rgb_only_edge_map_)
+        {
+            quadtree_edge_map = rgb_edges;
+        }
+        else if (!rgb_edges.empty() && !depth_edges.empty())
         {
             cv::bitwise_or(rgb_edges, depth_edges, quadtree_edge_map);
         }
@@ -1318,10 +1322,9 @@ void Dataset::addFrame(Frame& cur_frame)
             pointweight_.push_back(1.0f);
         }
 
-        if (!combined_edge_output_dir_.empty() && !rgb_edges.empty() && !depth_edges.empty())
+        if (!combined_edge_output_dir_.empty() && !quadtree_edge_map.empty())
         {
-            cv::Mat combined_edges;
-            cv::bitwise_or(rgb_edges, depth_edges, combined_edges);
+            cv::Mat combined_edges = quadtree_edge_map;
             const std::string combined_edge_path = (fs::path(combined_edge_output_dir_) /
                                                     fs::path("combined_edge_" + frame_id + ".png")).string();
             cv::imwrite(combined_edge_path, combined_edges);
