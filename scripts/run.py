@@ -23,14 +23,14 @@ CONFIG_PATHS = {
 # Edit these grids to test parameter sweeps for each workspace.
 # Each key must exist in r3live.yaml and each value must be a list.
 PARAM_GRID_LOAM = {
-    "tree_max_leaves": [1000, 5000, 10000, 50000],
+    "tree_max_leaves": [1000, 2500, 5000, 7500, 10000, 25000, 50000, 100000],
     "initial_opacity": [0.4, 0.7, 1],
     "coverage_alpha_threshold": [0.4, 0.7, 0.9],
-    "tree_max_aspect_ratio": [1.2, 1.5, 2],
-    "rgb_only_edge_map": ["true", "false"]
+    "rgb_only_edge_map": ["true", "false"],
 }
 
 PARAM_GRID_ORIG = {
+    "downsample_rate": [0.01, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]
 }
 
 PARAM_GRID_WEIGHTED = {
